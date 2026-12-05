@@ -155,7 +155,7 @@ int64_t hostaudio_self_test(void) {
         int16_t dcs[64];
         for (size_t i = 0; i < 64; i++) dcs[i] = 5000;
         hostaudio_push((ha_i16_slice){dcs, 64}, 0);
-        check("enhanced push produces upsampled output", captured_count == 64 && captured[40] >= 4999 && captured[40] <= 5001);
+        check("enhanced push produces upsampled output", captured_count == 126 && captured[80] >= 4999 && captured[80] <= 5001);
     }
     hostaudio_enhance(0);
     hostaudio_close();

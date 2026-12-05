@@ -190,28 +190,37 @@ var voice_level:   i64      = 0;
 // Enhanced audio (audio_hq), a presentation-only layer: it never feeds back
 // into emulated state, so it is not part of save states. Each sample is the
 // mean over its 128-cycle window rather than the value at its last cycle,
-// and voice PCM is linearly interpolated between latch writes (a ramp over
-// the previous write interval) instead of held. Off by default so the
+// and voice PCM is cubic-interpolated between latch writes (one interval
+// behind them) instead of held. Off by default so the
 // headless runners stay comparable with Swanium's 24 kHz point samples.
 var audio_hq:   bool   = false;
 var enh_acc:    i64[4] = [0; 4];     // sum of channel level x cycles this window
 var enh_cycles: i64    = 0;          // cycles accumulated this window
 var vq_acc:     i64    = 0;          // sum of voice level (x256) x cycles
-var vq_from:    i64    = 0;
-var vq_to:      i64    = 0;
-var vq_len:     i64    = 1;
+var vq_q0:      i64    = 0;          // last three voice samples, x256, oldest first
+var vq_q1:      i64    = 0;
+var vq_q2:      i64    = 0;
+var vq_len:     i64    = 1;          // cycles the current segment (q1 to q2) is played over
 var vq_pos:     i64    = 0;
 
 fn enh_reset() { for ch in 4 { enh_acc[ch] = 0; } enh_cycles = 0; vq_acc = 0; }
-fn vq_reset(v: i64) { vq_from = v * 256; vq_to = v * 256; vq_len = 1; vq_pos = 0; }
+fn vq_reset(v: i64) { vq_q0 = v * 256; vq_q1 = v * 256; vq_q2 = v * 256; vq_len = 1; vq_pos = 0; }
 fn set_audio_hq(on: bool) { audio_hq = on; enh_reset(); vq_reset(voice_level); }
 
 // Channel 4 plays the LFSR bit instead of its wave in this mode (see apu_chan_level).
 fn clock_noise_level_mode(ctrl: i64) -> bool { return (ctrl & 0x88) == 0x88 && ((io_ports[SND_NOISE] as i64) & 0x10) != 0; }
 
+// Catmull-Rom segment from q1 to q2, u in 1/4096 steps. The newest sample has
+// no successor yet, so the end tangent comes from a quadratic extrapolation
+// (clamped to the PCM range); the output therefore trails the writes by one
+// interval. q0..q2 and the result are x256.
 fn vq_level(pos: i64) -> i64 {
-    let p = min(pos, vq_len);
-    return (vq_from * (vq_len - p) + vq_to * p) / vq_len;
+    let u = min(pos, vq_len) * 4096 / vq_len;
+    let p3 = clamp(3 * vq_q2 - 3 * vq_q1 + vq_q0, -128 * 256, 127 * 256);
+    let a = vq_q2 - vq_q0;
+    let b = 2 * vq_q0 - 5 * vq_q1 + 4 * vq_q2 - p3;
+    let c = 3 * vq_q1 - vq_q0 - 3 * vq_q2 + p3;
+    return (2 * vq_q1 * 4096 * 4096 * 4096 + a * u * 4096 * 4096 + b * u * u * 4096 + c * u * u * u) / (2 * 4096 * 4096 * 4096);
 }
 fn vq_accumulate(chunk: i64) {
     vq_acc += vq_level(vq_pos + chunk / 2) * chunk;
@@ -223,10 +232,9 @@ fn voice_feed(v: i64) {
         let x: i64 = v - 0x80;
         voice_level = (x + voice_lp_prev) / 2;
         voice_lp_prev = x;
-        // Ramp from wherever the interpolation is now to the new sample,
-        // over the time the previous interval took.
-        vq_from = vq_level(vq_pos);
-        vq_to = x * 256; vq_len = clamp(vq_pos, 1, 2048); vq_pos = 0;
+        // The next segment is played over the interval just measured.
+        vq_q0 = vq_q1; vq_q1 = vq_q2; vq_q2 = x * 256;
+        vq_len = clamp(vq_pos, 1, 2048); vq_pos = 0;
     }
 }
 

@@ -418,9 +418,19 @@ fn apu_test() {
     apu_check("enhanced voice first write", aud_buf[0], 8128);
     port_wr(0x89, 0x7F);
     apu_tick(128);
-    apu_check("enhanced voice ramps to the new sample", aud_buf[2], 4032);
+    apu_check("enhanced voice curves into the new sample", aud_buf[2], 5048);
     apu_tick(128);
     apu_check("enhanced voice settles on the new sample", aud_buf[4], -64);
+    // Cubic interpolation reproduces a steady slope exactly (one interval behind).
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    model_mono = false;
+    io_ports[0x90] = 0x20; io_ports[0x94] = 5; io_ports[0x91] = 0x80;
+    for k in 4 {
+        port_wr(0x89, 0x80 + k * 10);
+        apu_tick(128);
+    }
+    apu_check("enhanced voice follows a steady slope", aud_buf[6], 1600);
     audio_hq = false; aud_enabled = false;
     print("apu_test: ", apu_pass, " passed, ", apu_fail, " failed");
 }
