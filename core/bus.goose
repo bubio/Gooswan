@@ -314,7 +314,7 @@ fn ws_boot() {
     sys_ctrl1 = if model_mono { 0x86 } else { 0x87 };
     ws_prev_keys = 0; ws_total = 0; ws_unsupported = false; ws_frame_carry = 0;
     sweep_prepaid = 0; sdma_running = false; sdma_clock = 0;
-    aud_acc = 0; aud_buf = [];
+    aud_acc = 0; aud_buf = []; enh_reset(); vq_reset(0);
     spr_latch_valid = false; spr_latch_n = 0; spr_next_n = 0;
 }
 

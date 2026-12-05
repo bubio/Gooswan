@@ -14,7 +14,7 @@ fn apu_reset_state() {
     for ch in 4 { ch_period[ch] = 0; ch_idx[ch] = 0; ch_sample[ch] = 0; }
     sweep_ctr = 0; sweep_step = 0; fast_primed = false;
     sdma_running = false; sdma_clock = 0;
-    aud_acc = 0; voice_lp_prev = 0; voice_level = 0; aud_buf = [];
+    aud_acc = 0; voice_lp_prev = 0; voice_level = 0; aud_buf = []; enh_reset(); vq_reset(0);
     lfsr = 0; noise_counter = 0; int_cause = 0; ws_cycles = 0;
     init_io_masks();
 }
@@ -369,5 +369,68 @@ fn apu_test() {
     apu_check("aud mono clamps L", aud_buf[2], 32767);
     apu_check("aud mono clamps R", aud_buf[3], 32767);
     aud_enabled = false;
+
+    // Enhanced audio: each sample is the mean of its 128-cycle window.
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    for i in 16 { mem[i] = 0xFF; }
+    io_ports[0x80] = 0xFF; io_ports[0x81] = 0x07;
+    io_ports[0x88] = 0xFF; io_ports[0x90] = 0x01; io_ports[0x91] = 0x80;
+    apu_tick(128);
+    apu_check("enhanced constant wave matches point sample", aud_buf[0], 7200);
+    // A fast wave (period 3) against a per-cycle brute-force average.
+    var expected: i64[3] = [0; 3];
+    apu_reset_state();
+    audio_hq = false; aud_enabled = true;
+    for i in 16 { mem[i] = ((((i * 2 + 1) & 15) << 4) | ((i * 2) & 15)) as! u8; }
+    io_ports[0x80] = 0xFD; io_ports[0x81] = 7;
+    io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
+    for w in 3 {
+        var sum: i64 = 0;
+        for i in 128 { apu_tick(1); sum += ch_sample[0]; }
+        expected[w] = sum * 32 / 128;
+    }
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    for i in 16 { mem[i] = ((((i * 2 + 1) & 15) << 4) | ((i * 2) & 15)) as! u8; }
+    io_ports[0x80] = 0xFD; io_ports[0x81] = 7;
+    io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
+    apu_tick(384);
+    apu_check("enhanced window 0 is the cycle mean", aud_buf[0], expected[0]);
+    apu_check("enhanced window 1 is the cycle mean", aud_buf[2], expected[1]);
+    apu_check("enhanced window 2 is the cycle mean", aud_buf[4], expected[2]);
+    apu_check("enhanced mean differs from the point sample", if aud_buf[0] != 11 * 32 { 1 } else { 0 }, 1);
+    let enhanced_pcm = to_bytes(aud_buf[..]);
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    for i in 16 { mem[i] = ((((i * 2 + 1) & 15) << 4) | ((i * 2) & 15)) as! u8; }
+    io_ports[0x80] = 0xFD; io_ports[0x81] = 7;
+    io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
+    for i in 384 { apu_tick(1); }
+    apu_check("enhanced bulk and single-cycle audio agree", if to_bytes(aud_buf[..]) == enhanced_pcm { 1 } else { 0 }, 1);
+    // Voice PCM ramps over the previous write interval instead of holding.
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    model_mono = false;
+    io_ports[0x90] = 0x20; io_ports[0x94] = 5; io_ports[0x91] = 0x80;
+    port_wr(0x89, 0xFF);
+    apu_tick(128);
+    apu_check("enhanced voice first write", aud_buf[0], 8128);
+    port_wr(0x89, 0x7F);
+    apu_tick(128);
+    apu_check("enhanced voice curves into the new sample", aud_buf[2], 5048);
+    apu_tick(128);
+    apu_check("enhanced voice settles on the new sample", aud_buf[4], -64);
+    // Cubic interpolation reproduces a steady slope exactly (one interval behind).
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    model_mono = false;
+    io_ports[0x90] = 0x20; io_ports[0x94] = 5; io_ports[0x91] = 0x80;
+    for k in 4 {
+        port_wr(0x89, 0x80 + k * 10);
+        apu_tick(128);
+    }
+    apu_check("enhanced voice follows a steady slope", aud_buf[6], 1600);
+    audio_hq = false; aud_enabled = false;
     print("apu_test: ", apu_pass, " passed, ", apu_fail, " failed");
 }

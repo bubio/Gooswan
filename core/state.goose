@@ -358,6 +358,6 @@ fn load_state_bytes(data: const u8[:]) -> bool {
     boot_image = snap[0].boot_image;
     boot_size = snap[0].boot_size;
     boot_enabled = snap[0].boot_enabled;
-    aud_buf = [];
+    aud_buf = []; enh_reset(); vq_reset(voice_level);
     return true;
 }

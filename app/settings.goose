@@ -28,17 +28,18 @@ let DEFAULT_KEYS: const u8[:][11] = ["W", "D", "S", "A", "Up", "Right", "Down", 
 // Match Swanium: X-pad on D-pad, A on east, B on south; Y-pad unbound.
 let DEFAULT_PADS: i64[11] = [-1, -1, -1, -1, 11, 14, 12, 13, 6, 1, 0];
 struct Settings {
-    scale:        i64         = 3,
-    volume:       i64         = 100,
-    fullscreen:   bool        = false,
-    rotation:     i64         = 0,
-    linear:       bool        = false,
-    rotate_input: bool        = true,
-    bios:         i64         = 0,
-    recent:       AppText[10] = [default<AppText>(); 10],
-    recent_count: i64         = 0,
-    keys:         AppText[11] = [default<AppText>(); 11],
-    pads:         i64[11]     = [-1; 11],
+    scale:          i64         = 3,
+    volume:         i64         = 100,
+    fullscreen:     bool        = false,
+    rotation:       i64         = 0,
+    linear:         bool        = false,
+    enhanced_audio: bool        = true,
+    rotate_input:   bool        = true,
+    bios:           i64         = 0,
+    recent:         AppText[10] = [default<AppText>(); 10],
+    recent_count:   i64         = 0,
+    keys:           AppText[11] = [default<AppText>(); 11],
+    pads:           i64[11]     = [-1; 11],
 }
 var settings = default<Settings>();
 var settings_dir:      u8[>..] = [];
@@ -72,6 +73,7 @@ fn settings_parse(source: const u8[:]) -> bool {
     settings.fullscreen = hostconfig_bool("", "fullscreen", settings.fullscreen);
     settings.rotation = clamp(hostconfig_int("", "rotation", settings.rotation), 0, 2);
     settings.linear = hostconfig_bool("", "bilinear", settings.linear);
+    settings.enhanced_audio = hostconfig_bool("", "enhanced_audio", settings.enhanced_audio);
     settings.rotate_input = hostconfig_bool("", "rotate_input_with_screen", settings.rotate_input);
     settings.bios = clamp(hostconfig_int("", "bios", settings.bios), 0, 3);
     for i in 10 {
@@ -95,7 +97,7 @@ fn settings_encode() -> u8[>..] {
     var out = str("# Gooswan settings. BIOS: 0=direct, 1=WS, 2=WSC, 3=Crystal.\n",
         "scale = ", settings.scale, "\nvolume = ", settings.volume,
         "\nfullscreen = ", settings.fullscreen, "\nrotation = ", settings.rotation,
-        "\nbilinear = ", settings.linear, "\nrotate_input_with_screen = ", settings.rotate_input,
+        "\nbilinear = ", settings.linear, "\nenhanced_audio = ", settings.enhanced_audio, "\nrotate_input_with_screen = ", settings.rotate_input,
         "\nbios = ", settings.bios, "\nrecent_files = [");
     for i in settings.recent_count {
         if i > 0 { out.append(", "); }

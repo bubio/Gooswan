@@ -284,13 +284,15 @@ fn front_draw_settings(ww: f32, hh: f32) {
     front_prepare_dialog("Settings", ui::rect((ww - w) / 2.0, FRONT_MENU_HEIGHT + (hh - front_chrome_height() - h) / 2.0, w, h), front_settings_reopen);
     front_settings_reopen = false;
     if ui::begin(c, "Settings", ui::rect((ww - w) / 2.0, 34.0, w, h), front_content_window_flags(ui::WINDOW_BORDER | ui::WINDOW_TITLE | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR)) {
-        ui::layout_row_static(c, 26.0, 98, 2);
+        ui::layout_row_static(c, 26.0, 98, 3);
         if front_tab("ROM", front_section == 0) { front_section = 0; front_capture = -1; }
         if front_tab("Input", front_section == 1) { front_section = 1; }
+        if front_tab("Audio", front_section == 2) { front_section = 2; front_capture = -1; }
         ui::layout_row_dynamic(c, max(h - 112.0, 70.0), 1);
         if ui::group_begin(c, "SettingsBody", 0) {
             if front_section == 0 { front_rom_settings(); }
-            else { front_input_settings(); }
+            else if front_section == 1 { front_input_settings(); }
+            else { front_audio_settings(); }
             front_gap(14.0); ui::group_end(c);
         }
         ui::layout_row_begin(c, ui::STATIC, 26.0, 2);
@@ -323,6 +325,17 @@ fn front_pad_label(button: i64) -> u8[>..] {
     if button < 0 { return str("Unbound"); }
     if button < 15 { return str(names[button]); }
     var name: u8[64] = [0; 64]; let n = hostpad_button_name(button, name[..]); return str(name[..min(n, 64)]);
+}
+fn front_audio_settings() {
+    let c = front_ui;
+    if front_box("AudioQuality", "Quality", 98.0) {
+        ui::layout_row_dynamic(c, 22.0, 1);
+        if ui::checkbox_label(c, "Enhanced audio", settings.enhanced_audio) { front_apply_audio_quality(); settings_save(); }
+        ui::layout_row_dynamic(c, 18.0, 1);
+        ui::label_colored(c, "Reduces aliasing in fast waveforms and PCM voice.", ui::TEXT_LEFT, UI_MUTED);
+        ui::label_colored(c, "Turn off for the original 24 kHz sample output.", ui::TEXT_LEFT, UI_MUTED);
+        ui::group_end(c);
+    }
 }
 fn front_input_settings() {
     let c = front_ui;

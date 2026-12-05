@@ -41,10 +41,41 @@ fn apu_pitch(ch: i64) -> i64 {
     return (io_ports[SND_CH_PITCH + ch * 2] | ((io_ports[SND_CH_PITCH + 1 + ch * 2] as i64) << 8)) & 0x7FF;
 }
 
-fn apu_read_wave(ch: i64) {
+fn apu_wave_at(ch: i64, idx: i64) -> i64 {
     let base: i64 = ((io_ports[SND_WAVE_BASE] as i64) << 6) + ch * 16;
-    let b:    i64 = mem[base + (ch_idx[ch] >> 1)];
-    if (ch_idx[ch] & 1) == 0 { ch_sample[ch] = b & 0x0F; } else { ch_sample[ch] = (b >> 4) & 0x0F; }
+    let b:    i64 = mem[base + (idx >> 1)];
+    if (idx & 1) == 0 { return b & 0x0F; }
+    return (b >> 4) & 0x0F;
+}
+
+fn apu_read_wave(ch: i64) { ch_sample[ch] = apu_wave_at(ch, ch_idx[ch]); }
+
+// Enhanced audio: the sum of the channel's levels over the next `dc` CPU
+// cycles (level after each cycle, as apu_chan_advance would leave it),
+// without touching the channel state. Averaging a 128-cycle window instead
+// of point-sampling its last cycle removes most aliasing of fast waves.
+fn apu_chan_integral(ch: i64, dc: i64) -> i64 {
+    let first = max(ch_period[ch], 1);
+    let cur = ch_sample[ch];
+    if dc < first { return cur * dc; }
+    var total = cur * (first - 1);
+    let period = 2048 - apu_pitch(ch);
+    var left = dc - first + 1;
+    let span = period * 32;
+    if left >= span {
+        var wave = 0;
+        for i in 32 { wave += apu_wave_at(ch, i); }
+        total += wave * period * (left / span);
+        left = left % span;
+    }
+    var idx = ch_idx[ch];
+    while left > 0 {
+        idx = (idx + 1) & 0x1F;
+        let n = min(left, period);
+        total += apu_wave_at(ch, idx) * n;
+        left -= n;
+    }
+    return total;
 }
 
 fn apu_chan_advance(ch: i64, dc: i64, clock_lfsr: bool) {
@@ -99,7 +130,7 @@ fn sweep_advance(dc: i64) {
 fn apu_tick(dc: i64) {
     if dc <= 0 { return; }
     let ctrl: i64 = io_ports[SND_CTRL];
-    if (ctrl & 0x20) == 0 { voice_lp_prev = 0; voice_level = 0; }
+    if (ctrl & 0x20) == 0 { voice_lp_prev = 0; voice_level = 0; vq_reset(0); }
     let noise_enabled = (ctrl & 0x08) != 0 && (io_ports[SND_NOISE] & 0x10) != 0;
     let noise_mode = (ctrl & 0x80) != 0;
     let clock_noise = noise_enabled && noise_mode;
@@ -115,13 +146,24 @@ fn apu_tick(dc: i64) {
         // DMA latch, sweep/noise, oscillators, then output (as in Swanium).
         let features = (ctrl & 0x44) == 0x44 || clock_noise || (!model_mono && ((io_ports[SDMA_CTRL] as i64) & 0x80) != 0);
         let chunk = if features { 1 } else if aud_enabled { min(remaining, 128 - aud_acc) } else { remaining };
+        let enhanced = aud_enabled && audio_hq;
+        if enhanced {
+            for ch in 4 {
+                if (ctrl & (1 << ch)) != 0 && !(ch == 3 && clock_noise_level_mode(ctrl)) { enh_acc[ch] += apu_chan_integral(ch, chunk); }
+            }
+        }
         sdma_tick(chunk);
+        if enhanced { vq_accumulate(chunk); }
         if clock_noise { noise_tick(chunk); }
         let paid = min(prepaid, chunk);
         prepaid -= paid;
         if chunk > paid { sweep_advance(chunk - paid); }
         for ch in 4 {
             if (ctrl & (1 << ch)) != 0 { apu_chan_advance(ch, chunk, ch == 3 && clock_wave_lfsr); }
+        }
+        if enhanced {
+            if clock_noise_level_mode(ctrl) { enh_acc[3] += apu_chan_level(3, ctrl) * chunk; }
+            enh_cycles += chunk;
         }
         if aud_enabled {
             aud_acc += chunk;
@@ -145,11 +187,54 @@ var aud_buf:       i64[>..] = [];
 var voice_lp_prev: i64      = 0;
 var voice_level:   i64      = 0;
 
+// Enhanced audio (audio_hq), a presentation-only layer: it never feeds back
+// into emulated state, so it is not part of save states. Each sample is the
+// mean over its 128-cycle window rather than the value at its last cycle,
+// and voice PCM is cubic-interpolated between latch writes (one interval
+// behind them) instead of held. Off by default so the
+// headless runners stay comparable with Swanium's 24 kHz point samples.
+var audio_hq:   bool   = false;
+var enh_acc:    i64[4] = [0; 4];     // sum of channel level x cycles this window
+var enh_cycles: i64    = 0;          // cycles accumulated this window
+var vq_acc:     i64    = 0;          // sum of voice level (x256) x cycles
+var vq_q0:      i64    = 0;          // last three voice samples, x256, oldest first
+var vq_q1:      i64    = 0;
+var vq_q2:      i64    = 0;
+var vq_len:     i64    = 1;          // cycles the current segment (q1 to q2) is played over
+var vq_pos:     i64    = 0;
+
+fn enh_reset() { for ch in 4 { enh_acc[ch] = 0; } enh_cycles = 0; vq_acc = 0; }
+fn vq_reset(v: i64) { vq_q0 = v * 256; vq_q1 = v * 256; vq_q2 = v * 256; vq_len = 1; vq_pos = 0; }
+fn set_audio_hq(on: bool) { audio_hq = on; enh_reset(); vq_reset(voice_level); }
+
+// Channel 4 plays the LFSR bit instead of its wave in this mode (see apu_chan_level).
+fn clock_noise_level_mode(ctrl: i64) -> bool { return (ctrl & 0x88) == 0x88 && ((io_ports[SND_NOISE] as i64) & 0x10) != 0; }
+
+// Catmull-Rom segment from q1 to q2, u in 1/4096 steps. The newest sample has
+// no successor yet, so the end tangent comes from a quadratic extrapolation
+// (clamped to the PCM range); the output therefore trails the writes by one
+// interval. q0..q2 and the result are x256.
+fn vq_level(pos: i64) -> i64 {
+    let u = min(pos, vq_len) * 4096 / vq_len;
+    let p3 = clamp(3 * vq_q2 - 3 * vq_q1 + vq_q0, -128 * 256, 127 * 256);
+    let a = vq_q2 - vq_q0;
+    let b = 2 * vq_q0 - 5 * vq_q1 + 4 * vq_q2 - p3;
+    let c = 3 * vq_q1 - vq_q0 - 3 * vq_q2 + p3;
+    return (2 * vq_q1 * 4096 * 4096 * 4096 + a * u * 4096 * 4096 + b * u * u * 4096 + c * u * u * u) / (2 * 4096 * 4096 * 4096);
+}
+fn vq_accumulate(chunk: i64) {
+    vq_acc += vq_level(vq_pos + chunk / 2) * chunk;
+    vq_pos += chunk;
+}
+
 fn voice_feed(v: i64) {
     if ((io_ports[SND_CTRL] as i64) & 0x20) != 0 {
         let x: i64 = v - 0x80;
         voice_level = (x + voice_lp_prev) / 2;
         voice_lp_prev = x;
+        // The next segment is played over the interval just measured.
+        vq_q0 = vq_q1; vq_q1 = vq_q2; vq_q2 = x * 256;
+        vq_len = clamp(vq_pos, 1, 2048); vq_pos = 0;
     }
 }
 
@@ -165,22 +250,27 @@ fn apu_chan_level(ch: i64, ctrl: i64) -> i64 {
 
 fn audio_emit() {
     let ctrl: i64 = io_ports[SND_CTRL];
+    let enhanced = audio_hq && enh_cycles > 0;
     var wl: i64 = 0; var wr: i64 = 0;
     for ch in 4 {
         if (ctrl & (1 << ch)) == 0 { continue; }
         if ch == 1 && (ctrl & 0x20) != 0 { continue; }
-        let s:   i64 = apu_chan_level(ch, ctrl);
+        // Enhanced: enh_acc is level x cycles, so dividing by the window length
+        // (once, after the volume products) gives the same scale as the point sample.
+        let s:   i64 = if enhanced { enh_acc[ch] } else { apu_chan_level(ch, ctrl) };
         let vol: i64 = io_ports[SND_CH_VOL + ch];
         wl += s * (vol >> 4); wr += s * (vol & 0x0F);
     }
-    wl *= 32; wr *= 32;
+    if enhanced { wl = wl * 32 / enh_cycles; wr = wr * 32 / enh_cycles; } else { wl *= 32; wr *= 32; }
     var vl: i64 = 0; var vr: i64 = 0;
     if (ctrl & 0x20) != 0 {
-        let vv: i64 = io_ports[SND_VOICE_VOL];
-        if (vv & 0x04) != 0 { vl = voice_level; } else if (vv & 0x08) != 0 { vl = voice_level >> 1; }
-        if (vv & 0x01) != 0 { vr = voice_level; } else if (vv & 0x02) != 0 { vr = voice_level >> 1; }
-        vl *= 64; vr *= 64;
+        let vv:    i64 = io_ports[SND_VOICE_VOL];
+        let level: i64 = if enhanced { vq_acc / enh_cycles } else { voice_level * 256 };  // x256 fixed point
+        if (vv & 0x04) != 0 { vl = level; } else if (vv & 0x08) != 0 { vl = level >> 1; }
+        if (vv & 0x01) != 0 { vr = level; } else if (vv & 0x02) != 0 { vr = level >> 1; }
+        vl = vl * 64 / 256; vr = vr * 64 / 256;
     } else { voice_lp_prev = 0; voice_level = 0; }
+    enh_reset();
     let hl, hr = hv_output();
     var l: i64 = wl + vl + hl; var r: i64 = wr + vr + hr;
     let oc: i64 = io_ports[SND_OUTPUT_CTRL];

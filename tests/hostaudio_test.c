@@ -107,7 +107,60 @@ int64_t hostaudio_self_test(void) {
     const int16_t extreme_expected[] = {32767, -32768, 0, -1, -32768, 32767};
     size_t n = ha_resampler_process(&r, extreme, 2, whole);
     check("full-scale transition avoids overflow", n == 6 && !memcmp(whole, extreme_expected, sizeof(extreme_expected)));
-    native_rate = 44100; captured_count = 0; queued_bytes = 0;
+
+    /* Band-limited upsampling. */
+    {
+        int16_t dc[600], out_a[4096], out_b[4096];
+        for (size_t i = 0; i < 600; i++) dc[i] = 10000;
+        const uint32_t up[] = {44100, 48000, 96000};
+        for (size_t k = 0; k < sizeof(up)/sizeof(*up); k++) {
+            ha_resampler lin, a, b; ha_sinc ha, hb;
+            ha_resampler_init(&lin, 24000, up[k]);
+            ha_resampler_init(&a, 24000, up[k]); ha_resampler_init(&b, 24000, up[k]);
+            ha_sinc_init(&ha); ha_sinc_init(&hb);
+            size_t expect = ha_resampler_process(&lin, dc, 300, out_a);
+            size_t n = ha_sinc_process(&a, &ha, dc, 300, out_b), m = 0;
+            check("sinc output cadence matches linear", n == expect);
+            bool flat = true;
+            for (size_t i = 0; i < n; i++) if (out_b[i] < 9999 || out_b[i] > 10001) flat = false;
+            check("sinc preserves DC", flat);
+            int16_t split[4096];
+            for (size_t i = 0; i < 300; i++) m += ha_sinc_process(&b, &hb, dc, 1, split + m);
+            check("sinc chunk boundaries do not alter PCM", m == n && !memcmp(split, out_b, n * sizeof(*split)));
+        }
+        /* A 6 kHz tone: linear interpolation distorts it, sinc reconstructs it. */
+        int16_t tone[1200], lin_out[8192], sinc_out[8192];
+        for (size_t i = 0; i < 600; i++) {
+            int16_t v = (int16_t)(10000 * ha_sinpi(2.0 * 6000 * (double)i / 24000));
+            tone[i * 2] = v; tone[i * 2 + 1] = v;
+        }
+        ha_resampler l, s2; ha_sinc hs;
+        ha_resampler_init(&l, 24000, 48000); ha_resampler_init(&s2, 24000, 48000); ha_sinc_init(&hs);
+        size_t nl = ha_resampler_process(&l, tone, 600, lin_out);
+        size_t ns = ha_sinc_process(&s2, &hs, tone, 600, sinc_out);
+        double lin_err = 0, sinc_err = 0;
+        for (size_t k = 100; k < 1000 && k * 2 + 1 < nl && k * 2 + 1 < ns; k++) {
+            double ideal = 10000 * ha_sinpi(2.0 * 6000 * ((double)k * 0.5) / 24000);
+            double ideal_delayed = 10000 * ha_sinpi(2.0 * 6000 * ((double)k * 0.5 - (HA_SINC_HALF - 1)) / 24000);
+            if (ha_abs(lin_out[k * 2] - ideal) > lin_err) lin_err = ha_abs(lin_out[k * 2] - ideal);
+            if (ha_abs(sinc_out[k * 2] - ideal_delayed) > sinc_err) sinc_err = ha_abs(sinc_out[k * 2] - ideal_delayed);
+        }
+        check("sinc reconstructs a tone within 1%", sinc_err < 100);
+        check("linear interpolation is visibly worse on the same tone", lin_err > 1000);
+    }
+    hostaudio_enhance(1);
+    native_rate = 48000; captured_count = 0; queued_bytes = 0;
+    check("open for enhanced audio", hostaudio_open(24000));
+    {
+        int16_t dcs[64];
+        for (size_t i = 0; i < 64; i++) dcs[i] = 5000;
+        hostaudio_push((ha_i16_slice){dcs, 64}, 0);
+        check("enhanced push produces upsampled output", captured_count == 126 && captured[80] >= 4999 && captured[80] <= 5001);
+    }
+    hostaudio_enhance(0);
+    hostaudio_close();
+    native_rate = 44100;
+    captured_count = 0; queued_bytes = 0;
     check("reopen at fractional device rate", hostaudio_open(24000) && source_rate == native_rate);
     hostaudio_push((ha_i16_slice){input, 6}, 0);
     check("fractional output length", captured_count == 8);
