@@ -49,7 +49,7 @@ ROMs and BIOS images are not distributed. Open your `.ws` or `.wsc` ROM from **F
 - Gamepad: D-pad = X-pad, South = B, East = A, Start = Start
 - `Esc` = close Settings, About, Recent ROMs or Link Play, or leave fullscreen
 
-The File / Emu / View menus expose ROM history, save/load state, settings, pause/reset, 1–4x window scales, fullscreen, left/right rotation, and nearest/bilinear sampling. The game image retains its aspect ratio. Keyboard and gamepad buttons can be rebound in **Settings > Input**. Press Escape to cancel capture. Ctrl+O/S/L/P/R opens a ROM, saves/loads state, pauses, or resets. Ctrl+, opens settings, Ctrl+Q quits, and F11 toggles fullscreen. Command also works in place of Ctrl on macOS.
+The File / Emu / View menus expose ROM history, save/load state, settings, pause/reset, 1–4x window scales, fullscreen, left/right rotation, nearest/bilinear sampling, and **Settings > Audio**. Enhanced audio (on by default) averages each 24 kHz sample over its window and upsamples with a band-limited filter, which reduces aliasing in fast waveforms and PCM voice; turn it off for Swanium-identical point samples. The game image retains its aspect ratio. Keyboard and gamepad buttons can be rebound in **Settings > Input**. Press Escape to cancel capture. Ctrl+O/S/L/P/R opens a ROM, saves/loads state, pauses, or resets. Ctrl+, opens settings, Ctrl+Q quits, and F11 toggles fullscreen. Command also works in place of Ctrl on macOS.
 
 Vertical games are detected from the cartridge footer and rotate the screen automatically. By default, the pads rotate with the screen (`rotate_input_with_screen` in settings).
 
@@ -91,6 +91,7 @@ volume = 100
 fullscreen = false
 rotation = 0 # 0=normal, 1=right, 2=left; opening a ROM follows its orientation flag
 bilinear = false
+enhanced_audio = true
 rotate_input_with_screen = true
 bios = 0 # 0=direct, 1=WonderSwan, 2=WonderSwan Color, 3=SwanCrystal
 recent_files = []

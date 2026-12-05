@@ -95,6 +95,8 @@ fn set_audio(on: bool) { aud_enabled = on; }
 fn audio_len() -> i64 { aud_buf.len }
 fn audio_sample(i: i64) -> i64 { aud_buf[i] }
 fn audio_clear() { aud_buf = []; }
+// Enhanced audio (window-averaged channels, interpolated voice); see apu.goose.
+fn audio_enhance(on: bool) { set_audio_hq(on); }
 
 // Save media. save_size is 0 when the cartridge has no such device.
 fn save_size(kind: i64) -> i64 {

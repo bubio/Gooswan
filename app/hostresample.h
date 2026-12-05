@@ -47,4 +47,104 @@ static size_t ha_resampler_process(ha_resampler *r, const int16_t *input,
     }
     return used;
 }
+
+/* Band-limited alternative to the linear interpolator above: a Kaiser-windowed
+   sinc (32 taps, cutoff just under the source Nyquist) evaluated at the same
+   fractional positions. It removes the spectral images that linear upsampling
+   leaves above the source band. Output length and cadence equal the linear
+   resampler's; the signal is delayed by HA_SINC_HALF - 1 source frames.
+   Only used for upsampling; other ratios keep the linear path. */
+#define HA_SINC_HALF 16
+#define HA_SINC_RES 256
+
+/* Input history. Rates, step and phase live in the paired ha_resampler. */
+typedef struct {
+    int16_t hist[2 * HA_SINC_HALF][2];
+    bool primed;
+} ha_sinc;
+
+static float ha_sinc_table[HA_SINC_HALF * HA_SINC_RES + 2];
+static bool ha_sinc_ready;
+
+/* libm-free helpers: the table is built once, so accuracy matters more than speed. */
+static double ha_abs(double x) { return x < 0 ? -x : x; }
+static double ha_sqrt(double x) {
+    if (x <= 0) return 0;
+    double g = x > 1 ? x : 1;
+    for (int i = 0; i < 40; i++) g = 0.5 * (g + x / g);
+    return g;
+}
+/* sin(pi * x) for any x: fold to [-0.5, 0.5], then a Taylor series. */
+static double ha_sinpi(double x) {
+    x -= 2 * (double)(long long)(x / 2);
+    if (x > 1) x -= 2; else if (x < -1) x += 2;
+    if (x > 0.5) x = 1 - x; else if (x < -0.5) x = -1 - x;
+    const double t = 3.14159265358979323846 * x, t2 = t * t;
+    double term = t, sum = t;
+    for (int k = 1; k < 12; k++) { term *= -t2 / ((2 * k) * (2 * k + 1)); sum += term; }
+    return sum;
+}
+
+static double ha_bessel_i0(double x) {
+    double sum = 1, term = 1;
+    for (int k = 1; k < 40; k++) { term *= (x / (2 * k)) * (x / (2 * k)); sum += term; }
+    return sum;
+}
+
+static void ha_sinc_build(void) {
+    if (ha_sinc_ready) return;
+    const double fc = 0.46, beta = 8.0, pi = 3.14159265358979323846;
+    for (int j = 0; j <= HA_SINC_HALF * HA_SINC_RES + 1; j++) {
+        double d = (double)j / HA_SINC_RES, v = 0;
+        if (d < HA_SINC_HALF) {
+            double x = 2 * fc * d, s = x == 0 ? 1 : ha_sinpi(x) / (pi * x);
+            double w = d / HA_SINC_HALF;
+            v = 2 * fc * s * ha_bessel_i0(beta * ha_sqrt(1 - w * w)) / ha_bessel_i0(beta);
+        }
+        ha_sinc_table[j] = (float)v;
+    }
+    ha_sinc_ready = true;
+}
+
+static void ha_sinc_init(ha_sinc *r) { ha_sinc_build(); memset(r, 0, sizeof(*r)); }
+
+static float ha_sinc_weight(double d) {
+    d = ha_abs(d) * HA_SINC_RES;
+    size_t i = (size_t)d; float f = (float)(d - (double)i);
+    return ha_sinc_table[i] + (ha_sinc_table[i + 1] - ha_sinc_table[i]) * f;
+}
+
+static int16_t ha_clip16(float v) {
+    if (v >= 32767.f) return 32767;
+    if (v <= -32768.f) return -32768;
+    return (int16_t)(v + (v < 0 ? -0.5f : 0.5f));
+}
+
+static size_t ha_sinc_process(ha_resampler *l, ha_sinc *r, const int16_t *input, size_t frames, int16_t *output) {
+    size_t used = 0;
+    for (size_t i = 0; i < frames; i++) {
+        const int16_t *current = input + i * 2;
+        if (!r->primed) {
+            for (int k = 0; k < 2 * HA_SINC_HALF; k++) { r->hist[k][0] = current[0]; r->hist[k][1] = current[1]; }
+            output[used++] = current[0]; output[used++] = current[1];
+            r->primed = true; l->phase = l->step;
+            continue;
+        }
+        memmove(r->hist[0], r->hist[1], sizeof(r->hist) - sizeof(r->hist[0]));
+        r->hist[2 * HA_SINC_HALF - 1][0] = current[0]; r->hist[2 * HA_SINC_HALF - 1][1] = current[1];
+        while (l->phase <= l->out_rate) {
+            /* Position between hist[HALF-1] (older) and hist[HALF] (newer). */
+            double frac = (double)l->phase / l->out_rate;
+            float acc[2] = {0, 0}, norm = 0;
+            for (int k = 0; k < 2 * HA_SINC_HALF; k++) {
+                float w = ha_sinc_weight((double)(k - (HA_SINC_HALF - 1)) - frac);
+                acc[0] += w * r->hist[k][0]; acc[1] += w * r->hist[k][1]; norm += w;
+            }
+            output[used++] = ha_clip16(acc[0] / norm); output[used++] = ha_clip16(acc[1] / norm);
+            l->phase += l->step;
+        }
+        l->phase -= l->out_rate;
+    }
+    return used;
+}
 #endif

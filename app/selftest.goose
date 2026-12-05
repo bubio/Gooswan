@@ -5,14 +5,14 @@ fn frontend_check(name: const u8[:], ok: bool) {
 }
 fn frontend_test() {
     settings_defaults();
-    frontend_check("defaults", settings.scale == 3 && settings.volume == 100 && settings.rotate_input && settings.pads[9] == 1);
+    frontend_check("defaults", settings.scale == 3 && settings.volume == 100 && settings.rotate_input && settings.pads[9] == 1 && settings.enhanced_audio);
     settings.scale = 4; settings.volume = 27; settings.rotation = 2;
-    settings.linear = true; settings.fullscreen = true; settings.bios = 3;
+    settings.linear = true; settings.fullscreen = true; settings.bios = 3; settings.enhanced_audio = false;
     settings.keys[9] = app_text("Left Shift"); settings.pads[0] = 3;
     settings_recent("/roms/日本語/quote\"and\\slash.wsc");
     let encoded = settings_encode();
     frontend_check("TOML roundtrip parses", settings_parse(encoded));
-    frontend_check("TOML roundtrip values", settings.scale == 4 && settings.volume == 27 && settings.rotation == 2 && settings.linear && settings.fullscreen && settings.bios == 3);
+    frontend_check("TOML roundtrip values", settings.scale == 4 && settings.volume == 27 && settings.rotation == 2 && settings.linear && settings.fullscreen && settings.bios == 3 && !settings.enhanced_audio);
     frontend_check("TOML UTF8 and escapes", settings.recent[0].bytes[..settings.recent[0].len] == "/roms/日本語/quote\"and\\slash.wsc");
     frontend_check("TOML binding persistence", settings.keys[9].bytes[..settings.keys[9].len] == "Left Shift" && settings.pads[0] == 3);
     frontend_check("partial config", settings_parse("# comment\nvolume = 20\nunknown = { ignored = true }\n"));

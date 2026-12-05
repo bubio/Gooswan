@@ -4,6 +4,7 @@ extern fn hostaudio_push(pcm: const i16[:], target: i64);
 extern fn hostaudio_queued() -> i64;
 extern fn hostaudio_clear();
 extern fn hostaudio_volume(value: i64);
+extern fn hostaudio_enhance(on: i64);
 extern fn hostaudio_close();
 let FRONT_AUDIO_AHEAD: i64 = 1272;
 let FRONT_MAX_RUN:     i64 = 8;
@@ -35,6 +36,8 @@ fn front_toggle_pause() {
 }
 
 fn front_set_volume() { hostaudio_volume(settings.volume); settings_save(); }
+// Enhanced audio: window-averaged APU output plus band-limited upsampling.
+fn front_apply_audio_quality() { core::audio_enhance(settings.enhanced_audio); hostaudio_enhance(if settings.enhanced_audio { 1 } else { 0 }); }
 fn front_audio_pump() {
     if !front_audio_ok { core::audio_clear(); return; }
     var pcm: i16[>..] = [];
@@ -130,6 +133,7 @@ fn front_main() {
     if !front_check { front_resize(); }
     front_audio_ok = hostaudio_open(core::AUDIO_RATE);
     hostaudio_volume(settings.volume);
+    front_apply_audio_quality();
     if settings_notice.len > 0 { front_notify(settings_notice); }
     if front_smoke {
         var image: u8[65536] = [0; 65536]; image[65520] = 0xF4;

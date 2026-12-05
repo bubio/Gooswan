@@ -36,6 +36,8 @@ typedef struct { const int16_t *data; int64_t len; } ha_i16_slice;
 
 static SDL_AudioStream *ha_stream;
 static ha_resampler ha_resample;
+static ha_sinc ha_hist;
+static bool ha_enhance;
 static int16_t *ha_converted;
 static size_t ha_capacity;
 static int64_t ha_volume = 100;
@@ -57,6 +59,7 @@ bool hostaudio_open(int64_t rate) {
         return false;
     }
     ha_resampler_init(&ha_resample, (uint32_t)rate, (uint32_t)device.freq);
+    ha_sinc_init(&ha_hist);
     spec.freq = device.freq;
     if (!SDL_SetAudioStreamFormat(ha_stream, &spec, 0) || !SDL_ResumeAudioStreamDevice(ha_stream)) {
         SDL_DestroyAudioStream(ha_stream);
@@ -94,7 +97,9 @@ void hostaudio_push(ha_i16_slice pcm, int64_t target) {
         if (!grown) return;
         ha_converted = grown; ha_capacity = needed;
     }
-    size_t count = ha_resampler_process(&ha_resample, pcm.data, frames, ha_converted);
+    size_t count = ha_enhance && ha_resample.out_rate > ha_resample.in_rate
+        ? ha_sinc_process(&ha_resample, &ha_hist, pcm.data, frames, ha_converted)
+        : ha_resampler_process(&ha_resample, pcm.data, frames, ha_converted);
     // Large bursts after a host stall must not build up unbounded latency.
     // Keep the interpolation history moving even when the queue is full.
     if (target > 0) {
@@ -120,5 +125,12 @@ void hostaudio_close(void) {
 void hostaudio_clear(void) {
     if (ha_stream) SDL_ClearAudioStream(ha_stream);
     ha_resampler_init(&ha_resample, ha_resample.in_rate, ha_resample.out_rate);
+    ha_sinc_init(&ha_hist);
+}
+/* Band-limited (sinc) upsampling instead of linear; takes effect from the
+   next push, with the interpolation history restarted. */
+void hostaudio_enhance(int64_t on) {
+    ha_enhance = on != 0;
+    hostaudio_clear();
 }
 void hostaudio_volume(int64_t value) { ha_volume = value < 0 ? 0 : value > 100 ? 100 : value; }
