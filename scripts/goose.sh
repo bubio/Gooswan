@@ -2,23 +2,23 @@
 # Project-local Goose. Update the version and all checksums together.
 # Downloads only on first use; never falls back to a compiler on PATH.
 set -eu
-goose_version=v2026.4
+goose_version=v2026.5
 project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 # Keep compiler caches local too, unless the caller explicitly chooses a cache.
 export GOOSE_HOME="${GOOSE_HOME:-$project_root/.goose}"
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64)
         asset=linux-x64.tar.gz
-        checksum=559ad7572df89fcd1273512d8679528bcdf876c252ec1f31608d3808b24125b3 ;;
+        checksum=2a35f7bc94b9c1d43c3afd1c411b72dfa40449a9ae5e1d24d9c89eb21a99f9f6 ;;
     Darwin/arm64)
         asset=macos-arm64.tar.gz
-        checksum=8ef0b5a864a719bd095b8376bed069d0edc77a0ce8f3cb9d59fdf87291a3a922 ;;
+        checksum=8da035c6608bec090429b20361308350aa1ca6bb1784928a0c426d78d1e3b3b9 ;;
     Darwin/x86_64)
         asset=macos-x64.tar.gz
-        checksum=471beefd5787ff96b68c1a059ac4de0973a86a540efda9f2b084b540b5d73db0 ;;
+        checksum=ce5710dd07c8d5a707cdf5ebdfee14d72b36242908d173d7a20366ace49f2547 ;;
     MINGW*/x86_64|MSYS*/x86_64|CYGWIN*/x86_64)
         asset=windows-x64.zip
-        checksum=87ceb0ff2394e0ac4154b6c6b865c084cadbf236558cc956b114f37d6e619cdb ;;
+        checksum=2dbf66970368896cd02c2f04c1cd0a722d4a0bd11cc30b178aff2e825c2842aa ;;
     *) echo "Unsupported Goose platform: $(uname -s)/$(uname -m)" >&2; exit 1 ;;
 esac
 archive="goose-${goose_version}-${asset}"
