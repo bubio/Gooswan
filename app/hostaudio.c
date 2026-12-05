@@ -128,9 +128,11 @@ void hostaudio_clear(void) {
     ha_sinc_init(&ha_hist);
 }
 /* Band-limited (sinc) upsampling instead of linear; takes effect from the
-   next push, with the interpolation history restarted. */
+   next push, with the interpolation history restarted. Audio already queued
+   on the device keeps playing, so toggling does not cause a dropout. */
 void hostaudio_enhance(int64_t on) {
     ha_enhance = on != 0;
-    hostaudio_clear();
+    ha_resampler_init(&ha_resample, ha_resample.in_rate, ha_resample.out_rate);
+    ha_sinc_init(&ha_hist);
 }
 void hostaudio_volume(int64_t value) { ha_volume = value < 0 ? 0 : value > 100 ? 100 : value; }
