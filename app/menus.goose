@@ -238,7 +238,7 @@ fn front_draw_status(ww: f32, hh: f32) {
     let c = front_ui;
     ui::window_set_bounds(c, "Status", ui::rect(0.0, hh - FRONT_STATUS_HEIGHT, ww, FRONT_STATUS_HEIGHT));
     if ui::begin(c, "Status", ui::rect(0.0, hh - FRONT_STATUS_HEIGHT, ww, FRONT_STATUS_HEIGHT), front_window_flags(ui::WINDOW_NO_SCROLLBAR | ui::WINDOW_BACKGROUND | ui::WINDOW_NO_INPUT)) {
-        let right: f32 = if ww >= 400.0 { 226.0 } else { 118.0 };
+        let right: f32 = if ww >= 400.0 { 240.0 } else { 118.0 };
         ui::layout_row_begin(c, ui::STATIC, 18.0, if ww >= 400.0 { 7 } else { 3 });
         ui::layout_row_push(c, max(ww - right - 18.0, 40.0));
         if front_message.len > 0 && gfx::time() < front_message_until { ui::label(c, front_message, ui::TEXT_LEFT); }
@@ -246,7 +246,7 @@ fn front_draw_status(ww: f32, hh: f32) {
         else { ui::label(c, str(front_label, if front_fault { " - stopped" } else if front_paused { " - paused" } else { "" }), ui::TEXT_LEFT); }
         if ww >= 400.0 {
             ui::layout_row_push(c, 10.0); front_status_divider();
-            ui::layout_row_push(c, 40.0); ui::label_colored(c, if !front_loaded { "--" } else if core::is_mono() { "Mono" } else { "Color" }, ui::TEXT_CENTERED, UI_MUTED);
+            ui::layout_row_push(c, 54.0); ui::label_colored(c, if !front_loaded { "--" } else if core::is_mono() { "Mono" } else if front_bios_kind == 3 { "Crystal" } else { "Color" }, ui::TEXT_CENTERED, UI_MUTED);
             ui::layout_row_push(c, 10.0); front_status_divider();
         }
         ui::layout_row_push(c, 22.0); front_volume_icon();
