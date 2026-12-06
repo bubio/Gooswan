@@ -291,7 +291,7 @@ fn frontend_dialog_test() {
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("File menu opens before native dialog", front_menu_open);
-    gfx::inject_mouse(65.0, 44.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(65.0, 36.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     frontend_check("Open ROM menu action selected", front_action == FrontAction.PickRom);
     front_action = FrontAction.None; front_dialog = true;
     // Both the button-up and modifier-up can be consumed by a modal loop.
@@ -321,7 +321,7 @@ fn frontend_dialog_test() {
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("File menu reopens after native error", front_menu_open && !front_dialog);
-    gfx::inject_mouse(65.0, 44.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(65.0, 36.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     frontend_check("Open ROM can be requested again", front_action == FrontAction.PickRom);
     ui::destroy(front_ui); if front_font_atlas.id != 0 { ui::destroy(front_font_atlas); }
     gfx::close();
@@ -342,8 +342,8 @@ fn front_cancel_before() {
     if step == 3 { gfx::inject_mouse(16.0 * density, 12.0 * density, gfx::MOUSE_LEFT, true); }
     if step == 4 { gfx::inject_mouse(16.0 * density, 12.0 * density, gfx::MOUSE_LEFT, false); }
     if step == 5 { frontend_check("native File menu opens", front_menu_open); }
-    if step == 6 { gfx::inject_mouse(65.0 * density, 44.0 * density, gfx::MOUSE_LEFT, true); }
-    if step == 7 { gfx::inject_mouse(65.0 * density, 44.0 * density, gfx::MOUSE_LEFT, false); }
+    if step == 6 { gfx::inject_mouse(65.0 * density, 36.0 * density, gfx::MOUSE_LEFT, true); }
+    if step == 7 { gfx::inject_mouse(65.0 * density, 36.0 * density, gfx::MOUSE_LEFT, false); }
     if step == 8 {
         if front_dialog { front_cancel_step -= 1; return; }
         frontend_check("native Cancel completed", front_dialog_result == 2 && !front_loaded);
