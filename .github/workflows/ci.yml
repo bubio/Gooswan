@@ -14,16 +14,10 @@ on:
       - "assets/**"
       - "packaging/**"
       - "VERSION"
-      - "README.md"
-      - "docs/user-guide.md"
-      - "docs/development.md"
-      - "docs/testing.md"
-      - "docs/packaging.md"
       - "tools/**"
       - "tests/**"
       - "scripts/**"
       - ".gitattributes"
-      - "THIRD_PARTY_NOTICES.md"
       - ".github/workflows/ci.yml"
   pull_request:
     paths: *paths
