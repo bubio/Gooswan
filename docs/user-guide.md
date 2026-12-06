@@ -14,7 +14,7 @@ Choose your platform's ZIP from [Releases](https://github.com/bubio/Gooswan/rele
 | Linux rpm | Run `sudo dnf install ./Gooswan/gooswan-<version>-1.x86_64.rpm`. |
 | Linux AppImage | Run `chmod +x Gooswan/Gooswan.AppImage`, then open it. If FUSE is unavailable, run `APPIMAGE_EXTRACT_AND_RUN=1 ./Gooswan/Gooswan.AppImage`. |
 
-The deb and rpm packages install a desktop entry and the `gooswan` command. Use `sudo apt remove gooswan` or `sudo dnf remove gooswan` to uninstall. The app embeds SDL3, the Japanese font and the window icon. Keep the license documents when redistributing.
+The deb and rpm packages install a desktop entry and the `gooswan` command. Use `sudo apt remove gooswan` or `sudo dnf remove gooswan` to uninstall. The app embeds SDL3, the Nikumaru font and the window icon. Keep the license documents when redistributing.
 
 Linux needs a working desktop session and a Vulkan-capable graphics driver. Builds use Ubuntu 22.04's glibc 2.35 baseline. CI checks deb on Ubuntu 22.04 / Debian 12, rpm on Fedora 43, and AppImage on Ubuntu 22.04 / Fedora 43. AppImage uses the system window/audio libraries and driver. The deb and rpm packages declare runtime library dependencies.
 
@@ -49,7 +49,13 @@ ROMs and BIOS images are not distributed. Open your `.ws` or `.wsc` ROM from **F
 - Gamepad: D-pad = X-pad, South = B, East = A, Start = Start
 - `Esc` = close Settings, About, Recent ROMs or Link Play, or leave fullscreen
 
-The File / Emu / View menus expose ROM history, save/load state, settings, pause/reset, 1–4x window scales, fullscreen, left/right rotation, nearest/bilinear sampling, and **Settings > Audio**. Enhanced audio (on by default) averages each 24 kHz sample over its window and upsamples with a band-limited filter, which reduces aliasing in fast waveforms and PCM voice; turn it off for Swanium-identical point samples. The game image retains its aspect ratio. Keyboard and gamepad buttons can be rebound in **Settings > Input**. Press Escape to cancel capture. Ctrl+O/S/L/P/R opens a ROM, saves/loads state, pauses, or resets. Ctrl+, opens settings, Ctrl+Q quits, and F11 toggles fullscreen. Command also works in place of Ctrl on macOS.
+The File / Emu / View menus expose ROM history, save/load state, settings, pause/reset, 1–4x window scales, fullscreen, left/right rotation, nearest/bilinear sampling, and the status-bar volume slider (click the speaker icon to mute). **Settings > A/V** holds enhanced audio and appearance. Enhanced audio (on by default) averages each 24 kHz sample over its window and upsamples with a band-limited filter, which reduces aliasing in fast waveforms and PCM voice; turn it off for Swanium-identical point samples. The game image retains its aspect ratio. Keyboard and gamepad buttons can be rebound in **Settings > Input**. Press Escape to cancel capture. Ctrl+O/S/L/P/R opens a ROM, saves/loads state, pauses, or resets. Ctrl+1–4 sets the window scale, and Ctrl+Up/Left/Right sets normal, left or right rotation. Ctrl+, opens settings, Ctrl+Q quits, and F11 toggles fullscreen. Command also works in place of Ctrl on macOS.
+
+The status bar shows the ROM name, its state (paused / stopped), the model (Mono, Color, or Crystal when booted through the SwanCrystal BIOS), and FPS.
+
+### Appearance
+
+**Settings > A/V > Theme** selects System, Light or Dark (default Dark) and one of five accent colors (blue, yellow, red, indigo, pink).
 
 Vertical games are detected from the cartridge footer and rotate the screen automatically. By default, the pads rotate with the screen (`rotate_input_with_screen` in settings).
 
@@ -92,6 +98,8 @@ fullscreen = false
 rotation = 0 # 0=normal, 1=right, 2=left; opening a ROM follows its orientation flag
 bilinear = false
 enhanced_audio = true
+theme = 2 # 0=system, 1=light, 2=dark
+accent = 0 # 0=blue, 1=yellow, 2=red, 3=indigo, 4=pink
 rotate_input_with_screen = true
 bios = 0 # 0=direct, 1=WonderSwan, 2=WonderSwan Color, 3=SwanCrystal
 recent_files = []

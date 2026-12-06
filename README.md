@@ -4,7 +4,7 @@
   <img src="https://raw.githubusercontent.com/bubio/Gooswan/main/assets/icons/gooswan.png" alt="Gooswan" width="128" height="128">
 </p>
 
-A WonderSwan / WonderSwan Color emulator for macOS, Windows and Linux, written in [Goose](https://github.com/aardappel/goose). Supports keyboard/gamepad controls, vertical games, save states, display scaling and [Swan Revival Link Play](docs/user-guide.md#swan-revival-link-play).
+A WonderSwan / WonderSwan Color emulator for macOS, Windows and Linux, written in [Goose](https://github.com/aardappel/goose). Supports keyboard/gamepad controls, vertical games, save states, display scaling, enhanced audio, light/dark themes with accent colors and [Swan Revival Link Play](docs/user-guide.md#swan-revival-link-play).
 
 <p align="center">
   <a href="https://github.com/bubio/Gooswan/releases/latest">
@@ -33,7 +33,7 @@ The [user guide](docs/user-guide.md) covers installation, first launch and verif
 
 ## Play
 
-Open a ROM with **File > Open ROM**. The default keyboard controls are the arrow keys for X-pad, W/A/S/D for Y-pad, X for A, Z for B, and Enter for Start. Remap keyboard and gamepad controls in **Settings > Input**. Keep ROMs in a writable folder for cartridge saves.
+Open a ROM with **File > Open ROM** or drag a `.ws`/`.wsc` file onto the window. The default keyboard controls are the arrow keys for X-pad, W/A/S/D for Y-pad, X for A, Z for B, and Enter for Start. Remap keyboard and gamepad controls in **Settings > Input**. Keep ROMs in a writable folder for cartridge saves.
 
 See the [user guide](docs/user-guide.md#controls-and-menus) for shortcuts, display options, BIOS setup and save data.
 
