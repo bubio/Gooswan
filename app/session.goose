@@ -78,9 +78,11 @@ fn front_load_rom(path: const u8[:], for_link: bool) -> bool {
 }
 fn front_reset() {
     if front_path.len > 0 { let path = str(front_path); front_load(path); return; }
-    if front_loaded { front_start_bios(); }
+    // Reset boots the BIOS normally (no Start hold), as on real hardware.
+    if front_loaded { front_boot_bios(false); }
 }
-fn front_start_bios() {
+fn front_start_bios() { front_boot_bios(true); }
+fn front_boot_bios(open_settings: bool) {
     if settings.bios == 0 { front_notify("Select a BIOS in Settings > ROM first"); return; }
     // Validate before replacing the current game.
     var bios: u8[>..] = [];
@@ -90,10 +92,11 @@ fn front_start_bios() {
     image[0] = 0xF4; image[65520] = 0xEA; image[65524] = 0x40;
     if !front_boot(image[..], bios[..]) { return; }
     if link_in_room() { link_end("Left Swan Revival"); }
-    front_path = []; front_label = str("BIOS Settings");
+    front_path = [];
     // Like Swanium, hold Start briefly to enter the console settings.
-    front_bios_start = 12;
-    gfx::set_title("Gooswan - BIOS Settings");
+    front_bios_start = if open_settings { 12 } else { 0 };
+    front_label = str(if open_settings { "BIOS Settings" } else { "BIOS" });
+    gfx::set_title(if open_settings { "Gooswan - BIOS Settings" } else { "Gooswan - BIOS" });
     front_resync();
 }
 fn front_state_path() -> u8[>..] {
