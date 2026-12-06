@@ -84,7 +84,13 @@ void hostplatform_close(void) {
     /* A native dialog may still own its callback at exit. The mutex and
        result stay process-owned until then; never free callback storage early. */
 }
-void hostwindow_icon(hs_in data) {
+void hostwindow_icon(hs_in data, hs_in macos_data) {
+#ifdef __APPLE__
+    /* SDL replaces the Dock icon with this image, so use the template-sized one. */
+    data = macos_data;
+#else
+    (void)macos_data;
+#endif
     if (!window || data.len <= 0) return;
     SDL_IOStream *io = SDL_IOFromConstMem(data.data, (size_t)data.len);
     if (!io) return;

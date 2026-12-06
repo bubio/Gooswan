@@ -126,7 +126,7 @@ fn front_main() {
     hostplatform_init();
     if !gfx::open("Gooswan", w * settings.scale, (if front_check { h * settings.scale } else { front_window_height(h, settings.scale) }), gfx::NO_VSYNC | gfx::WINDOW_RESIZABLE) { print("gfx: ", gfx::error()); exit(3); }
     hostplatform_open();
-    hostwindow_icon(embed_file("../assets/icons/gooswan.bmp"));
+    hostwindow_icon(embed_file("../assets/icons/gooswan.bmp"), embed_file("../assets/icons/gooswan-macos.bmp"));
     front_resize();
     front_ui = front_make_ui();
     if front_ui.id == 0 { print("ui: ", ui::error()); exit(3); }
