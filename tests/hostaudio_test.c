@@ -151,6 +151,10 @@ int64_t hostaudio_self_test(void) {
     hostaudio_enhance(1);
     native_rate = 48000; captured_count = 0; queued_bytes = 0;
     check("open for enhanced audio", hostaudio_open(24000));
+    queued_bytes = 4000;
+    hostaudio_enhance(1);
+    check("toggling keeps the device queue", queued_bytes == 4000);
+    queued_bytes = 0;
     {
         int16_t dcs[64];
         for (size_t i = 0; i < 64; i++) dcs[i] = 5000;

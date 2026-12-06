@@ -191,8 +191,9 @@ var voice_level:   i64      = 0;
 // into emulated state, so it is not part of save states. Each sample is the
 // mean over its 128-cycle window rather than the value at its last cycle,
 // and voice PCM is cubic-interpolated between latch writes (one interval
-// behind them) instead of held. Off by default so the
-// headless runners stay comparable with Swanium's 24 kHz point samples.
+// behind them) instead of held. The core default is off, so the headless
+// runners stay comparable with Swanium's 24 kHz point samples; the frontend
+// turns it on from the enhanced_audio setting (on by default).
 var audio_hq:   bool   = false;
 var enh_acc:    i64[4] = [0; 4];     // sum of channel level x cycles this window
 var enh_cycles: i64    = 0;          // cycles accumulated this window
