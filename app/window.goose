@@ -1,4 +1,5 @@
 // SDL window controls and native file-picker focus recovery.
+extern fn hostplatform_init();
 extern fn hostplatform_open();
 extern fn hostwindow_icon(data: const u8[:]);
 extern fn hostplatform_close();
@@ -6,6 +7,8 @@ extern fn hostwindow_focused() -> bool;
 extern fn hostwindow_restore_focus() -> bool;
 extern fn hostwindow_present() -> bool;
 extern fn hostwindow_size(w: i64, h: i64) -> bool;
+extern fn hostwindow_min_size(w: i64, h: i64) -> bool;
+extern fn hostwindow_system_theme() -> i64;
 extern fn hostwindow_fullscreen(on: bool) -> bool;
 extern fn hostwindow_is_fullscreen() -> bool;
 extern fn hostwindow_scale() -> f32;
@@ -25,7 +28,8 @@ var front_fullscreen_deadline:  f64         = 0.0;
 fn front_resize() {
     if hostwindow_is_fullscreen() { return; }
     let w, h = front_video_size();
-    hostwindow_size(w * settings.scale, h * settings.scale + front_chrome_height());
+    hostwindow_min_size(w, h);
+    hostwindow_size(w * settings.scale, front_window_height(h, settings.scale));
 }
 fn front_set_scale(scale: i64) { settings.scale = scale; front_resize(); settings_save(); }
 fn front_set_rotation(rotation: i64) { settings.rotation = rotation; front_resize(); settings_save(); }

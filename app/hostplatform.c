@@ -19,6 +19,9 @@ extern void SDL_free(void *);
 extern bool SDL_RaiseWindow(SDL_Window *);
 extern SDL_Window *SDL_GetKeyboardFocus(void);
 extern bool SDL_SetWindowSize(SDL_Window *, int, int);
+extern bool SDL_SetWindowMinimumSize(SDL_Window *, int, int);
+extern int SDL_GetSystemTheme(void);
+extern bool SDL_SetAppMetadata(const char *, const char *, const char *);
 extern bool SDL_SetWindowFullscreen(SDL_Window *, bool);
 extern uint64_t SDL_GetWindowFlags(SDL_Window *);
 extern float SDL_GetWindowDisplayScale(SDL_Window *);
@@ -45,6 +48,27 @@ static int dialog_status;
 static char *dialog_result;
 static char *dialog_location;
 
+/* Before SDL initialises, so the macOS app menu and similar UI say "Gooswan"
+   even when the binary is run directly (the file name is lower-case). */
+#ifdef __APPLE__
+extern void *objc_getClass(const char *);
+extern void *sel_registerName(const char *);
+extern void *objc_msgSend(void *, void *, ...);
+/* SDL names the macOS app menu after the process, i.e. the file name. */
+static void apple_process_name(const char *name) {
+    void *string_class = objc_getClass("NSString"), *info_class = objc_getClass("NSProcessInfo");
+    if (!string_class || !info_class) return;
+    void *text = ((void *(*)(void *, void *, const char *))objc_msgSend)(string_class, sel_registerName("stringWithUTF8String:"), name);
+    void *info = ((void *(*)(void *, void *))objc_msgSend)(info_class, sel_registerName("processInfo"));
+    if (text && info) ((void (*)(void *, void *, void *))objc_msgSend)(info, sel_registerName("setProcessName:"), text);
+}
+#endif
+void hostplatform_init(void) {
+    SDL_SetAppMetadata("Gooswan", NULL, "bubio.gooswan");
+#ifdef __APPLE__
+    apple_process_name("Gooswan");
+#endif
+}
 void hostplatform_open(void) {
     int n = 0;
     SDL_Window **windows = SDL_GetWindows(&n);
@@ -74,13 +98,23 @@ bool hostwindow_restore_focus(void) {
     return SDL_GetKeyboardFocus() == window;
 }
 bool hostwindow_present(void) { return window != NULL; }
-bool hostwindow_size(int64_t w, int64_t h) {
-    if (!window) return false;
+static float window_point_scale(void) {
     float pixels = SDL_GetWindowPixelDensity(window);
     float scale = pixels > 0.0f ? SDL_GetWindowDisplayScale(window) / pixels : 1.0f;
-    if (scale <= 0.0f) scale = 1.0f;
+    return scale > 0.0f ? scale : 1.0f;
+}
+bool hostwindow_size(int64_t w, int64_t h) {
+    if (!window) return false;
+    float scale = window_point_scale();
     return SDL_SetWindowSize(window, (int)((float)w * scale), (int)((float)h * scale));
 }
+bool hostwindow_min_size(int64_t w, int64_t h) {
+    if (!window) return false;
+    float scale = window_point_scale();
+    return SDL_SetWindowMinimumSize(window, (int)((float)w * scale), (int)((float)h * scale));
+}
+/* 0 unknown, 1 light, 2 dark (SDL_SystemTheme). */
+int64_t hostwindow_system_theme(void) { return SDL_GetSystemTheme(); }
 bool hostwindow_fullscreen(bool on) {
     return window && SDL_SetWindowFullscreen(window, on);
 }

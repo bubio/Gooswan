@@ -25,7 +25,7 @@ def extract(archive_path, root):
 
 
 def check_embedded_assets(data):
-    for name in ('assets/fonts/MPLUS1p-Regular.ttf', 'assets/icons/gooswan.bmp'):
+    for name in ('assets/fonts/Nikumaru.otf', 'assets/icons/gooswan.bmp'):
         assert (ROOT / name).read_bytes() in data, f'Missing embedded {name}'
 
 

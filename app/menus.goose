@@ -33,6 +33,12 @@ fn front_menu_style() -> ui::Style {
     var s = ui::style(front_ui);
     s.window.padding = float2 { 4.0, 2.0 };
     s.window.spacing = float2 { 2.0, 2.0 };
+    // Menu bar and status bar are darker than the dialogs.
+    s.window.background = UI_BAR;
+    s.window.fixed_background = ui::style_item_color(s.window.background);
+    // Item backgrounds (behind the text) are as dark as the bar; only hover is lighter.
+    s.menu_button.normal = ui::style_item_color(s.window.background);
+    s.menu_button.border_color = s.window.background;
     return s;
 }
 fn front_menu_row_height() -> f32 {
@@ -78,10 +84,28 @@ fn front_menu_popup_size(content: FrontMenuSize, ww: f32, hh: f32) -> float2, f3
     let height = min(body + outer, max(hh - anchor.y - anchor.h - s.spacing.y, outer + 1.0));
     return float2 { min(width, max(ww - anchor.x - s.spacing.x, 1.0)), height }, max(height - outer, 1.0);
 }
+// Drop-down menus use about half the default padding and spacing. The menu bar
+// keeps the regular style so its height is unchanged.
+fn front_popup_style() -> ui::Style {
+    var s = ui::style(front_ui);
+    s.window.group_padding = float2 { s.window.group_padding.x / 2.0, s.window.group_padding.y / 2.0 };
+    s.window.menu_padding = float2 { s.window.menu_padding.x / 2.0, s.window.menu_padding.y / 2.0 };
+    s.window.spacing = float2 { s.window.spacing.x / 2.0, s.window.spacing.y / 2.0 };
+    s.menu_button.padding = float2 { s.menu_button.padding.x, s.menu_button.padding.y / 2.0 };
+    return s;
+}
 fn front_action_menu(label: const u8[:], id: const u8[:], items: const FrontMenuItem[:], ww: f32, hh: f32) {
     let c = front_ui;
+    let saved = ui::style(c); var popup = front_popup_style();
+    // Reserve scrollbar space only when the menu is taller than the window.
+    popup.window.scrollbar_size = float2 { 0.0, 0.0 }; ui::set_style(c, popup);
+    let natural = front_menu_measure(items);
+    var size, body = front_menu_popup_size(natural, ww, hh);
+    if body < natural.height + 2.0 * popup.window.group_padding.y - 0.5 {
+        popup.window.scrollbar_size = saved.window.scrollbar_size; ui::set_style(c, popup);
+        size, body = front_menu_popup_size(natural, ww, hh);
+    }
     let checks = front_menu_has_checks(items);
-    let size, body = front_menu_popup_size(front_menu_measure(items), ww, hh);
     if ui::menu_begin_label(c, label, ui::TEXT_LEFT, size) {
         front_menu_open = true;
         ui::layout_row_dynamic(c, body, 1);
@@ -98,6 +122,7 @@ fn front_action_menu(label: const u8[:], id: const u8[:], items: const FrontMenu
         if front_action != FrontAction.None { ui::menu_close(c); }
         ui::menu_end(c);
     }
+    ui::set_style(c, saved);
 }
 fn front_item(title: const u8[:], shortcut: const u8[:], action: FrontAction, enabled: bool, checks: bool, checked: bool) {
     let c = front_ui;
@@ -147,56 +172,58 @@ fn front_draw_ui() {
     // Background chrome does not compete with the foreground dialog for focus.
     let saved = ui::style(c); let chrome = front_menu_style();
     ui::set_style(c, chrome);
-    ui::window_set_bounds(c, "Menu", ui::rect(0.0, 0.0, ww, FRONT_MENU_HEIGHT));
-    if ui::begin(c, "Menu", ui::rect(0.0, 0.0, ww, FRONT_MENU_HEIGHT), front_window_flags(ui::WINDOW_NO_SCROLLBAR)) {
-        let file_items: FrontMenuItem[10] = [
-            FrontMenuItem { "Open ROM...", "Ctrl+O", FrontAction.PickRom, !front_dialog && !link_in_room() },
-            FrontMenuItem { "Open Recent...", "", FrontAction.OpenRecent, settings.recent_count > 0 },
-            FrontMenuItem { "", "", FrontAction.None, false },
-            FrontMenuItem { "Save State", "Ctrl+S", FrontAction.SaveState, front_path.len > 0 && !link_active() },
-            FrontMenuItem { "Load State", "Ctrl+L", FrontAction.LoadState, front_path.len > 0 && !link_active() },
-            FrontMenuItem { "", "", FrontAction.None, false },
-            FrontMenuItem { "Settings...", "Ctrl+,", FrontAction.OpenSettings, true },
-            FrontMenuItem { "About Gooswan...", "", FrontAction.OpenAbout, true },
-            FrontMenuItem { "", "", FrontAction.None, false },
-            FrontMenuItem { "Quit", "Ctrl+Q", FrontAction.Quit, true },
-        ];
-        let emu_items: FrontMenuItem[5] = [
-            FrontMenuItem { if front_paused { "Resume" } else { "Pause" }, "Ctrl+P", FrontAction.TogglePause, front_loaded && !link_in_room() },
-            FrontMenuItem { "Reset", "Ctrl+R", FrontAction.Reset, front_loaded },
-            FrontMenuItem { "", "", FrontAction.None, false },
-            FrontMenuItem { "BIOS Settings...", "", FrontAction.StartBios, true },
-            FrontMenuItem { "Link Play...", "", FrontAction.OpenLink, true },
-        ];
-        let view_items: FrontMenuItem[13] = [
-            FrontMenuItem { "Scale 1x", "", FrontAction.Scale { value: 1 }, true, settings.scale == 1 },
-            FrontMenuItem { "Scale 2x", "", FrontAction.Scale { value: 2 }, true, settings.scale == 2 },
-            FrontMenuItem { "Scale 3x", "", FrontAction.Scale { value: 3 }, true, settings.scale == 3 },
-            FrontMenuItem { "Scale 4x", "", FrontAction.Scale { value: 4 }, true, settings.scale == 4 },
-            FrontMenuItem { "", "", FrontAction.None, false },
-            FrontMenuItem { "Fullscreen", "F11", FrontAction.ToggleFullscreen, true, hostwindow_is_fullscreen() },
-            FrontMenuItem { "", "", FrontAction.None, false },
-            FrontMenuItem { "Normal", "", FrontAction.Rotate { value: 0 }, true, settings.rotation == 0 },
-            FrontMenuItem { "Rotate Left", "", FrontAction.Rotate { value: 2 }, true, settings.rotation == 2 },
-            FrontMenuItem { "Rotate Right", "", FrontAction.Rotate { value: 1 }, true, settings.rotation == 1 },
-            FrontMenuItem { "", "", FrontAction.None, false },
-            FrontMenuItem { "Nearest", "", FrontAction.Filter { linear: false }, true, !settings.linear },
-            FrontMenuItem { "Bilinear", "", FrontAction.Filter { linear: true }, true, settings.linear },
-        ];
-        ui::menubar_begin(c);
-        // Extra space belongs to header cells, not to the popup item spacing.
-        let gap = ui::info(ui::font(c)).height * 0.75;
-        let widths: f32[3] = [front_menu_button_width("File", chrome.menu_button) + gap,
-            front_menu_button_width("Emu", chrome.menu_button) + gap, front_menu_button_width("View", chrome.menu_button) + gap];
-        ui::layout_row(c, ui::STATIC, front_menu_row_height(), widths[..]);
-        front_action_menu("File", "FileActions", file_items[..], ww, hh);
-        front_action_menu("Emu", "EmuActions", emu_items[..], ww, hh);
-        front_action_menu("View", "ViewActions", view_items[..], ww, hh);
-        ui::menubar_end(c);
+    if front_chrome_visible() {
+        ui::window_set_bounds(c, "Menu", ui::rect(0.0, 0.0, ww, FRONT_MENU_HEIGHT));
+        if ui::begin(c, "Menu", ui::rect(0.0, 0.0, ww, FRONT_MENU_HEIGHT), front_window_flags(ui::WINDOW_NO_SCROLLBAR)) {
+            let file_items: FrontMenuItem[10] = [
+                FrontMenuItem { "Open ROM...", "Ctrl+O", FrontAction.PickRom, !front_dialog && !link_in_room() },
+                FrontMenuItem { "Open Recent...", "", FrontAction.OpenRecent, settings.recent_count > 0 },
+                FrontMenuItem { "", "", FrontAction.None, false },
+                FrontMenuItem { "Save State", "Ctrl+S", FrontAction.SaveState, front_path.len > 0 && !link_active() },
+                FrontMenuItem { "Load State", "Ctrl+L", FrontAction.LoadState, front_path.len > 0 && !link_active() },
+                FrontMenuItem { "", "", FrontAction.None, false },
+                FrontMenuItem { "Settings...", "Ctrl+,", FrontAction.OpenSettings, true },
+                FrontMenuItem { "About Gooswan...", "", FrontAction.OpenAbout, true },
+                FrontMenuItem { "", "", FrontAction.None, false },
+                FrontMenuItem { "Quit", "Ctrl+Q", FrontAction.Quit, true },
+            ];
+            let emu_items: FrontMenuItem[5] = [
+                FrontMenuItem { if front_paused { "Resume" } else { "Pause" }, "Ctrl+P", FrontAction.TogglePause, front_loaded && !link_in_room() },
+                FrontMenuItem { "Reset", "Ctrl+R", FrontAction.Reset, front_loaded },
+                FrontMenuItem { "", "", FrontAction.None, false },
+                FrontMenuItem { "BIOS Settings...", "", FrontAction.StartBios, true },
+                FrontMenuItem { "Link Play...", "", FrontAction.OpenLink, true },
+            ];
+            let view_items: FrontMenuItem[13] = [
+                FrontMenuItem { "Scale 1x", "Ctrl+1", FrontAction.Scale { value: 1 }, true, settings.scale == 1 },
+                FrontMenuItem { "Scale 2x", "Ctrl+2", FrontAction.Scale { value: 2 }, true, settings.scale == 2 },
+                FrontMenuItem { "Scale 3x", "Ctrl+3", FrontAction.Scale { value: 3 }, true, settings.scale == 3 },
+                FrontMenuItem { "Scale 4x", "Ctrl+4", FrontAction.Scale { value: 4 }, true, settings.scale == 4 },
+                FrontMenuItem { "", "", FrontAction.None, false },
+                FrontMenuItem { "Fullscreen", "F11", FrontAction.ToggleFullscreen, true, hostwindow_is_fullscreen() },
+                FrontMenuItem { "", "", FrontAction.None, false },
+                FrontMenuItem { "Normal", "Ctrl+Up", FrontAction.Rotate { value: 0 }, true, settings.rotation == 0 },
+                FrontMenuItem { "Rotate Left", "Ctrl+Left", FrontAction.Rotate { value: 2 }, true, settings.rotation == 2 },
+                FrontMenuItem { "Rotate Right", "Ctrl+Right", FrontAction.Rotate { value: 1 }, true, settings.rotation == 1 },
+                FrontMenuItem { "", "", FrontAction.None, false },
+                FrontMenuItem { "Nearest", "", FrontAction.Filter { linear: false }, true, !settings.linear },
+                FrontMenuItem { "Bilinear", "", FrontAction.Filter { linear: true }, true, settings.linear },
+            ];
+            ui::menubar_begin(c);
+            // Extra space belongs to header cells, not to the popup item spacing.
+            let gap = ui::info(ui::font(c)).height * 0.75;
+            let widths: f32[3] = [front_menu_button_width("File", chrome.menu_button) + gap,
+                front_menu_button_width("Emu", chrome.menu_button) + gap, front_menu_button_width("View", chrome.menu_button) + gap];
+            ui::layout_row(c, ui::STATIC, front_menu_row_height(), widths[..]);
+            front_action_menu("File", "FileActions", file_items[..], ww, hh);
+            front_action_menu("Emu", "EmuActions", emu_items[..], ww, hh);
+            front_action_menu("View", "ViewActions", view_items[..], ww, hh);
+            ui::menubar_end(c);
+        }
+        ui::end(c);
+        front_menu_blocks_input = front_menu_blocks_input || front_menu_open;
+        front_draw_status(ww, hh);
     }
-    ui::end(c);
-    front_menu_blocks_input = front_menu_blocks_input || front_menu_open;
-    front_draw_status(ww, hh);
     ui::set_style(c, saved);
     if !front_loaded && !front_settings && !front_about && !front_recent && !link_dialog { front_draw_welcome(ww, hh); }
     if front_settings { front_draw_settings(ww, hh); }
@@ -261,62 +288,97 @@ fn front_volume_slider() {
         let value = clamp(((mouse.x / density - left) * 100.0 / width) as! i64, 0, 100);
         if value != settings.volume { settings.volume = value; hostaudio_volume(value); }
     }
-    ui::stroke_line(c, left, cy, left + width, cy, 3.0, ui::Color { 83, 88, 98, 255 });
+    ui::stroke_line(c, left, cy, left + width, cy, 3.0, UI_TRACK);
     let knob = left + width * settings.volume / 100.0;
     ui::stroke_line(c, left, cy, knob, cy, 3.0, UI_MUTED);
     ui::fill_circle(c, ui::rect(knob - 4.0, cy - 4.0, 8.0, 8.0), UI_TEXT);
 }
 fn front_draw_welcome(ww: f32, hh: f32) {
-    let c = front_ui; let w = min(380.0, ww - 24.0); let h = min(142.0, hh - 72.0);
+    let c = front_ui; let w = min(380.0, ww - 24.0);
+    // Menu and status bar are hidden in small windows; use the full height then.
+    let top = if front_chrome_visible() { FRONT_MENU_HEIGHT } else { 0.0 };
+    let avail = hh - (if front_chrome_visible() { front_chrome_height() } else { 0.0 });
+    let h = min(120.0, avail - 8.0);
     let saved = ui::style(c); var clear = saved;
-    clear.window.fixed_background = ui::style_item_color(ui::Color { 19, 21, 25, 255 });
+    clear.window.fixed_background = ui::style_item_color(UI_WELCOME);
     ui::set_style(c, clear);
-    if ui::begin(c, "Welcome", ui::rect((ww - w) / 2.0, FRONT_MENU_HEIGHT + (hh - front_chrome_height() - h) / 2.0, w, h), front_content_window_flags(ui::WINDOW_NO_SCROLLBAR | ui::WINDOW_BACKGROUND)) {
+    if ui::begin(c, "Welcome", ui::rect((ww - w) / 2.0, top + (avail - h) / 2.0, w, h), front_content_window_flags(ui::WINDOW_NO_SCROLLBAR | ui::WINDOW_BACKGROUND)) {
         ui::layout_row_dynamic(c, 28.0, 1); ui::label(c, "Gooswan", ui::TEXT_CENTERED);
-        ui::layout_row_dynamic(c, 22.0, 1); ui::label_colored(c, "WonderSwan / WonderSwan Color", ui::TEXT_CENTERED, UI_MUTED);
+        ui::layout_row_dynamic(c, 22.0, 1); ui::label_colored(c, str("Version ", front_version()), ui::TEXT_CENTERED, UI_MUTED);
         front_gap(8.0); ui::layout_row_dynamic(c, 28.0, 1);
         if ui::button_label(c, "Open ROM...") { front_action = FrontAction.PickRom; }
     }
     ui::end(c); ui::set_style(c, saved);
 }
+// Settings content width, used to size wrapped notes. Narrow windows stack controls.
+var front_set_w: f32 = 552.0;
+fn front_set_narrow() -> bool { return front_set_w < 420.0; }
+fn front_note_height(text: const u8[:], width: f32) -> f32 {
+    let lines = (front_menu_text_width(text) * 1.2 / max(width, 40.0)) as! i64 + 1;
+    return lines * 18.0;
+}
+// Muted wrapped note inside a nested group.
+fn front_note(text: const u8[:]) {
+    ui::layout_row_dynamic(front_ui, front_note_height(text, front_set_w - 70.0), 1);
+    ui::label_colored_wrap(front_ui, text, UI_MUTED);
+}
+// Same, in the built-in font (file names with underscores).
+fn front_note_plain(text: const u8[:]) {
+    if front_font_plain.id == 0 { front_note(text); return; }
+    ui::style_push_font(front_ui, front_font_plain);
+    front_note(text);
+    ui::style_pop_font(front_ui);
+}
 fn front_draw_settings(ww: f32, hh: f32) {
     let c = front_ui; let w = min(552.0, ww - 16.0); let h = min(414.0, hh - 64.0);
+    front_set_w = w;
+    let saved_text: const u8[:] = if settings_writable { "Changes are saved automatically." } else { "settings.toml needs repair; writes disabled." };
+    let narrow = front_set_narrow();
+    let footer_note = if narrow { front_note_height(saved_text, w - 24.0) } else { 0.0 };
     front_prepare_dialog("Settings", ui::rect((ww - w) / 2.0, FRONT_MENU_HEIGHT + (hh - front_chrome_height() - h) / 2.0, w, h), front_settings_reopen);
     front_settings_reopen = false;
     if ui::begin(c, "Settings", ui::rect((ww - w) / 2.0, 34.0, w, h), front_content_window_flags(ui::WINDOW_BORDER | ui::WINDOW_TITLE | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR)) {
-        ui::layout_row_static(c, 26.0, 98, 3);
+        ui::layout_row_dynamic(c, 26.0, 3);
         if front_tab("ROM", front_section == 0) { front_section = 0; front_capture = -1; }
         if front_tab("Input", front_section == 1) { front_section = 1; }
-        if front_tab("Audio", front_section == 2) { front_section = 2; front_capture = -1; }
-        ui::layout_row_dynamic(c, max(h - 112.0, 70.0), 1);
+        if front_tab("A/V", front_section == 2) { front_section = 2; front_capture = -1; }
+        ui::layout_row_dynamic(c, max(h - 112.0 - (if narrow { footer_note + 4.0 } else { 0.0 }), 70.0), 1);
         if ui::group_begin(c, "SettingsBody", 0) {
             if front_section == 0 { front_rom_settings(); }
             else if front_section == 1 { front_input_settings(); }
             else { front_audio_settings(); }
             front_gap(14.0); ui::group_end(c);
         }
-        ui::layout_row_begin(c, ui::STATIC, 26.0, 2);
-        ui::layout_row_push(c, max(w - 122.0, 60.0));
-        ui::label_colored(c, if settings_writable { "Changes are saved automatically." } else { "settings.toml needs repair; writes disabled." }, ui::TEXT_LEFT, UI_MUTED);
-        ui::layout_row_push(c, 88.0); if ui::button_label(c, "Close") { front_action = FrontAction.CloseSettings; }
-        ui::layout_row_end(c);
+        if narrow {
+            ui::layout_row_dynamic(c, footer_note, 1); ui::label_colored_wrap(c, saved_text, UI_MUTED);
+            ui::layout_row_dynamic(c, 26.0, 1);
+            if ui::button_label(c, "Close") { front_action = FrontAction.CloseSettings; }
+        } else {
+            ui::layout_row_begin(c, ui::STATIC, 26.0, 2);
+            ui::layout_row_push(c, max(w - 122.0, 60.0));
+            ui::label_colored(c, saved_text, ui::TEXT_LEFT, UI_MUTED);
+            ui::layout_row_push(c, 88.0); if ui::button_label(c, "Close") { front_action = FrontAction.CloseSettings; }
+            ui::layout_row_end(c);
+        }
     }
     ui::end(c);
     if ui::window_is_hidden(c, "Settings") { front_close_settings(); }
 }
 fn front_rom_settings() {
     let c = front_ui;
-    if front_box("BootMode", "Startup", 174.0) {
+    let boot_note: const u8[:] = "Applies when you open or reset a ROM.";
+    let bios_note: const u8[:] = "Use ws_irom.bin, wsc_irom.bin or wc_irom.bin.";
+    if front_box("BootMode", "Startup", 156.0 + front_note_height(boot_note, front_set_w - 70.0)) {
         ui::layout_row_dynamic(c, 22.0, 1);
-        let modes: const u8[:][4] = ["Direct boot without BIOS", "WonderSwan", "WonderSwan Color", "SwanCrystal"];
+        let modes: const u8[:][4] = [if front_set_narrow() { "Direct boot" } else { "Direct boot without BIOS" }, "WonderSwan", "WonderSwan Color", "SwanCrystal"];
         for i in 4 { if ui::option_label(c, modes[i], settings.bios == i) && settings.bios != i { settings.bios = i; settings_save(); } }
-        ui::layout_row_dynamic(c, 18.0, 1); ui::label_colored(c, "Applies when you open or reset a ROM.", ui::TEXT_LEFT, UI_MUTED);
+        front_note(boot_note);
         ui::group_end(c);
     }
-    if front_box("BiosFiles", "BIOS ROMs", 98.0) {
-        ui::layout_row_static(c, 26.0, 212, 1);
+    if front_box("BiosFiles", "BIOS ROMs", 80.0 + front_note_height(bios_note, front_set_w - 70.0)) {
+        ui::layout_row_dynamic(c, 26.0, 1);
         if ui::button_label(c, "Open ROM Directory") { front_action = FrontAction.OpenBiosDirectory; }
-        ui::layout_row_dynamic(c, 18.0, 1); ui::label_colored(c, "Use ws_irom.bin, wsc_irom.bin or wc_irom.bin.", ui::TEXT_LEFT, UI_MUTED);
+        front_note_plain(bios_note);
         ui::group_end(c);
     }
 }
@@ -328,12 +390,31 @@ fn front_pad_label(button: i64) -> u8[>..] {
 }
 fn front_audio_settings() {
     let c = front_ui;
-    if front_box("AudioQuality", "Quality", 98.0) {
+    let audio_note: const u8[:] = "Reduces aliasing in fast waveforms and PCM voice. Turn off for the original 24 kHz sample output.";
+    if front_box("AudioQuality", "Audio", 62.0 + front_note_height(audio_note, front_set_w - 70.0)) {
         ui::layout_row_dynamic(c, 22.0, 1);
         if ui::checkbox_label(c, "Enhanced audio", settings.enhanced_audio) { front_apply_audio_quality(); settings_save(); }
-        ui::layout_row_dynamic(c, 18.0, 1);
-        ui::label_colored(c, "Reduces aliasing in fast waveforms and PCM voice.", ui::TEXT_LEFT, UI_MUTED);
-        ui::label_colored(c, "Turn off for the original 24 kHz sample output.", ui::TEXT_LEFT, UI_MUTED);
+        front_note(audio_note);
+        ui::group_end(c);
+    }
+    if front_box("Appearance", "Theme", 206.0) {
+        ui::layout_row_dynamic(c, 22.0, 1);
+        let names: const u8[:][3] = ["System", "Light", "Dark"];
+        for i in 3 {
+            if ui::option_label(c, names[i], settings.theme == i) && settings.theme != i {
+                settings.theme = i; front_apply_theme(); settings_save();
+            }
+        }
+        ui::layout_row_dynamic(c, 22.0, 1); ui::label_colored(c, "Accent color", ui::TEXT_LEFT, UI_MUTED);
+        ui::layout_row_dynamic(c, 28.0, 5);
+        for i in 5 {
+            let saved = ui::style(c); var swatch = saved;
+            if settings.accent == i { swatch.button.border = 2.0; swatch.button.border_color = UI_TEXT; }
+            ui::set_style(c, swatch);
+            let clicked = ui::button_color(c, FRONT_ACCENTS[i]);
+            ui::set_style(c, saved);
+            if clicked && settings.accent != i { settings.accent = i; front_apply_theme(); settings_save(); }
+        }
         ui::group_end(c);
     }
 }
@@ -341,19 +422,25 @@ fn front_input_settings() {
     let c = front_ui;
     if front_box("InputBehavior", "Orientation", 72.0) {
         ui::layout_row_dynamic(c, 22.0, 1);
-        if ui::checkbox_label(c, "Rotate directional input with screen", settings.rotate_input) { settings_save(); }
+        if ui::checkbox_label(c, if front_set_narrow() { "Rotate d-pad" } else { "Rotate directional input with screen" }, settings.rotate_input) { settings_save(); }
         ui::group_end(c);
     }
-    if front_box("InputBindings", "Button mappings", 442.0) {
-        ui::layout_row_dynamic(c, 22.0, 1);
-        var name: u8[256] = [0; 256]; let n = hostpad_name(name[..]); ui::label_colored(c, name[..min(n, 256)], ui::TEXT_LEFT, UI_MUTED);
+    let narrow = front_set_narrow();
+    if front_box("InputBindings", "Button mappings", if narrow { 11.0 * 52.0 + 120.0 } else { 442.0 }) {
+        var name: u8[256] = [0; 256]; let n = hostpad_name(name[..]);
+        if narrow { ui::layout_row_dynamic(c, 40.0, 1); ui::label_colored_wrap(c, name[..min(n, 256)], UI_MUTED); }
+        else { ui::layout_row_dynamic(c, 22.0, 1); ui::label_colored(c, name[..min(n, 256)], ui::TEXT_LEFT, UI_MUTED); }
         let widths: f32[3] = [0.15, 0.42, 0.43];
-        ui::layout_row(c, ui::DYNAMIC, 22.0, widths);
-        ui::label_colored(c, "Button", ui::TEXT_LEFT, UI_MUTED); ui::label_colored(c, "Keyboard", ui::TEXT_LEFT, UI_MUTED); ui::label_colored(c, "Controller", ui::TEXT_LEFT, UI_MUTED);
-        ui::layout_row(c, ui::DYNAMIC, 25.0, widths);
+        if narrow {
+            ui::layout_row_dynamic(c, 20.0, 1); ui::label_colored(c, "Keyboard / Controller", ui::TEXT_LEFT, UI_MUTED);
+        } else {
+            ui::layout_row(c, ui::DYNAMIC, 22.0, widths);
+            ui::label_colored(c, "Button", ui::TEXT_LEFT, UI_MUTED); ui::label_colored(c, "Keyboard", ui::TEXT_LEFT, UI_MUTED); ui::label_colored(c, "Controller", ui::TEXT_LEFT, UI_MUTED);
+        }
         for i in 11 {
-            ui::label(c, BUTTON_LABELS[i], ui::TEXT_LEFT);
-            if ui::button_label(c, if front_capture == i && !front_capture_pad { "Press key... Esc cancels" } else { settings.keys[i].bytes[..settings.keys[i].len] }) { front_capture = i; front_capture_pad = false; }
+            if narrow { ui::layout_row_dynamic(c, 18.0, 1); ui::label(c, BUTTON_LABELS[i], ui::TEXT_LEFT); ui::layout_row_dynamic(c, 25.0, 2); }
+            else { if i == 0 { ui::layout_row(c, ui::DYNAMIC, 25.0, widths); } ui::label(c, BUTTON_LABELS[i], ui::TEXT_LEFT); }
+            if ui::button_label(c, if front_capture == i && !front_capture_pad { (if narrow { "Press key..." } else { "Press key... Esc cancels" }) } else { settings.keys[i].bytes[..settings.keys[i].len] }) { front_capture = i; front_capture_pad = false; }
             let pad_label: u8[>..] = if front_capture == i && front_capture_pad { "Press button..." } else { front_pad_label(settings.pads[i]) };
             if ui::button_label(c, pad_label) { front_capture = i; front_capture_pad = true; }
         }
@@ -383,12 +470,18 @@ fn front_draw_recent(ww: f32, hh: f32) {
     }
     ui::end(c); if ui::window_is_hidden(c, "Recent ROMs") { front_recent = false; }
 }
+fn front_version() -> const u8[:] {
+    let v = embed_file("../VERSION"); var n = v.len;
+    while n > 0 && (v[n - 1] == '\n' || v[n - 1] == '\r' || v[n - 1] == ' ') { n -= 1; }
+    return v[..n];
+}
 fn front_draw_about(ww: f32, hh: f32) {
-    let c = front_ui; let w = min(374.0, ww - 16.0); let h = min(248.0, hh - 64.0);
+    let c = front_ui; let w = min(374.0, ww - 16.0); let h = min(244.0, hh - 64.0);
     front_prepare_dialog("About Gooswan", ui::rect((ww - w) / 2.0, (hh - h) / 2.0, w, h), front_about_reopen); front_about_reopen = false;
     if ui::begin(c, "About Gooswan", ui::rect((ww - w) / 2.0, (hh - h) / 2.0, w, h), front_content_window_flags(ui::WINDOW_BORDER | ui::WINDOW_TITLE | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR)) {
         ui::layout_row_dynamic(c, 28.0, 1); ui::label(c, "Gooswan", ui::TEXT_CENTERED);
-        ui::layout_row_dynamic(c, 22.0, 1); ui::label(c, "WonderSwan / WonderSwan Color", ui::TEXT_CENTERED);
+        ui::layout_row_dynamic(c, 22.0, 1); ui::label_colored(c, str("Version ", front_version()), ui::TEXT_CENTERED, UI_MUTED);
+        ui::label(c, "WonderSwan / WonderSwan Color", ui::TEXT_CENTERED);
         ui::label_colored(c, "Goose / SDL3 / Nuklear", ui::TEXT_CENTERED, UI_MUTED);
         ui::label_colored(c, "Reference: Swanium", ui::TEXT_CENTERED, UI_MUTED);
         front_gap(8.0); ui::layout_row_dynamic(c, 26.0, 1); if ui::button_label(c, "Close") { front_about = false; }

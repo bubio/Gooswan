@@ -58,10 +58,12 @@ fn front_shortcuts() {
         else if hostwindow_is_fullscreen() { front_toggle_fullscreen(); }
     }
     if gfx::key_pressed("F11") { front_toggle_fullscreen(); }
+    // Settings is unusable without the menu bar: close it if the window shrinks below x2.
+    if front_settings && !front_chrome_visible() { front_close_settings(); }
     if !front_shortcut_modifier() { return; }
     if gfx::key_pressed("O") { front_pick_rom(); }
     if gfx::key_pressed("Q") { front_running = false; }
-    if gfx::key_pressed(",") { front_open_settings(); }
+    if gfx::key_pressed(",") && front_chrome_visible() { front_open_settings(); }
     if front_settings || front_about || front_recent { return; }
     if gfx::key_pressed("P") && front_loaded { front_toggle_pause(); }
     if gfx::key_pressed("R") { front_reset(); }

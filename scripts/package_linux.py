@@ -30,7 +30,7 @@ def install_tree(binary, tree):
     copy_file(ROOT / 'assets/icons/gooswan.png', tree / 'usr/share/icons/hicolor/256x256/apps/gooswan.png')
     for name in DOCUMENTS:
         copy_file(ROOT / name, tree / 'usr/share/doc/gooswan' / name)
-    copy_file(ROOT / 'assets/fonts/OFL.txt', tree / 'usr/share/licenses/gooswan/OFL.txt')
+    copy_file(ROOT / 'assets/fonts/Nikumaru-LICENSE.txt', tree / 'usr/share/licenses/gooswan/Nikumaru-LICENSE.txt')
 
 
 def deb(binary, tree, output, release, work):

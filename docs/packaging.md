@@ -25,7 +25,7 @@ Gooswan/
   <Gooswan.exe | Gooswan.app | gooswan_*.deb | gooswan-*.rpm | Gooswan.AppImage>
   README.md
   THIRD_PARTY_NOTICES.md
-  licenses/OFL.txt
+  licenses/Nikumaru-LICENSE.txt
   docs/user-guide.md
 ```
 
