@@ -170,6 +170,7 @@ fn front_main() {
         front_smoke_before();
         front_cancel_before();
         front_poll_dialog();
+        front_poll_drop();
         link_poll();
         if !front_check { front_draw_ui(); }
         front_do_action();

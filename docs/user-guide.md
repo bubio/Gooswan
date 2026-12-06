@@ -30,7 +30,7 @@ Place the six ZIPs alongside the release's `SHA256SUMS` file. Run `sha256sum --c
 
 ## Open a game
 
-ROMs and BIOS images are not distributed. Open your `.ws` or `.wsc` ROM from **File > Open ROM**. Direct cartridge boot runs without a BIOS. The source build also accepts a ROM path in the terminal.
+ROMs and BIOS images are not distributed. Open your `.ws` or `.wsc` ROM from **File > Open ROM**, or drag and drop the file onto the window. Direct cartridge boot runs without a BIOS. The source build also accepts a ROM path in the terminal.
 
 ```bash
 ./app/gooswan                     # open a ROM from File > Open ROM
