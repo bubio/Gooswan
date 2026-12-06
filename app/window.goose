@@ -1,7 +1,7 @@
 // SDL window controls and native file-picker focus recovery.
 extern fn hostplatform_init();
 extern fn hostplatform_open();
-extern fn hostwindow_icon(data: const u8[:]);
+extern fn hostwindow_icon(data: const u8[:], macos_data: const u8[:]);
 extern fn hostplatform_close();
 extern fn hostwindow_focused() -> bool;
 extern fn hostwindow_restore_focus() -> bool;

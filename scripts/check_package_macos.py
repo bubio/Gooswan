@@ -21,7 +21,7 @@ def check_payload(payload):
     assert (resources / info['CFBundleIconFile']).is_file()
     subprocess.run(['swift', '-module-cache-path', str(ROOT / '.goose/swift-module-cache'),
                     str(ROOT / 'scripts/check_icons.swift'),
-                    str(resources / info['CFBundleIconFile']), str(ROOT / 'assets/icons/AppIcon.png')], check=True)
+                    str(resources / info['CFBundleIconFile']), str(ROOT / 'assets/icons/AppIcon-macOS.png')], check=True)
     for name in WRAPPER_FILES:
         assert (resources / name).is_file(), name
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(payload)], check=True)
