@@ -40,6 +40,9 @@ extern void SDL_UnlockMutex(SDL_Mutex *);
 extern void SDL_ShowOpenFileDialog(void (*)(void *, const char *const *, int),
     void *, SDL_Window *, const SDL_DialogFileFilter *, int, const char *, bool);
 
+typedef struct { uint32_t type, reserved; uint64_t timestamp; uint32_t window; float x, y; const char *source, *data; } SDL_DropEvent;
+extern bool SDL_AddEventWatch(bool (*)(void *, void *), void *);
+
 static SDL_Window *window;
 static SDL_Gamepad *pad;
 static SDL_Mutex *dialog_mutex;
@@ -47,6 +50,23 @@ static bool dialog_pending;
 static int dialog_status;
 static char *dialog_result;
 static char *dialog_location;
+static char *drop_path; /* latest dropped file; guarded by dialog_mutex */
+
+/* SDL_EVENT_DROP_FILE (0x1000) may arrive on any thread: only publish a copy. */
+static bool drop_watch(void *unused, void *event) {
+    (void)unused;
+    const SDL_DropEvent *drop = event;
+    if (drop->type != 0x1000u || !drop->data) return true;
+    size_t n = strlen(drop->data);
+    char *copy = malloc(n + 1);
+    if (!copy) return true;
+    memcpy(copy, drop->data, n + 1);
+    SDL_LockMutex(dialog_mutex);
+    free(drop_path);
+    drop_path = copy;
+    SDL_UnlockMutex(dialog_mutex);
+    return true;
+}
 
 /* Before SDL initialises, so the macOS app menu and similar UI say "Gooswan"
    even when the binary is run directly (the file name is lower-case). */
@@ -75,6 +95,7 @@ void hostplatform_open(void) {
     window = n > 0 ? windows[0] : NULL;
     SDL_free(windows);
     dialog_mutex = SDL_CreateMutex();
+    SDL_AddEventWatch(drop_watch, NULL);
     SDL_InitSubSystem(0x00002000u); /* SDL_INIT_GAMEPAD */
 }
 void hostplatform_close(void) {
@@ -167,6 +188,18 @@ int64_t hostdialog_poll(hs_out out) {
     }
     SDL_UnlockMutex(dialog_mutex);
     return result;
+}
+/* Takes the most recent dropped file: its length, 0 if none, -1 if it does not fit. */
+int64_t hostdrop_poll(hs_out out) {
+    if (!dialog_mutex) return 0;
+    SDL_LockMutex(dialog_mutex);
+    char *path = drop_path;
+    drop_path = NULL;
+    SDL_UnlockMutex(dialog_mutex);
+    if (!path) return 0;
+    int64_t n = hs_copy(out, path);
+    free(path);
+    return n >= out.len ? -1 : n;
 }
 /* One active controller, following Swanium's frontend. SDL handles hotplug. */
 void hostpad_poll(void) {

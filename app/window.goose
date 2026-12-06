@@ -14,6 +14,7 @@ extern fn hostwindow_is_fullscreen() -> bool;
 extern fn hostwindow_scale() -> f32;
 extern fn hostdialog_open(location: const u8[:]) -> bool;
 extern fn hostdialog_poll(out: u8[:]) -> i64;
+extern fn hostdrop_poll(out: u8[:]) -> i64;
 
 var front_ui:                   ui::Context = ui::Context { 0 };
 var front_ui_recover_input:     bool        = false;
@@ -101,6 +102,25 @@ fn front_poll_dialog() {
     var n: i64 = 0;
     while n < chosen.len && chosen[n] != 0 { n += 1; }
     front_finish_dialog(result, chosen[..n]);
+}
+
+fn front_lower(c: u8) -> u8 { return if c >= 65 && c <= 90 { c + 32 } else { c }; }
+fn front_has_rom_extension(path: const u8[:]) -> bool {
+    let n = path.len;
+    let ws = n >= 3 && path[n - 3] == 46 && front_lower(path[n - 2]) == 119 && front_lower(path[n - 1]) == 115;
+    let wsc = n >= 4 && path[n - 4] == 46 && front_lower(path[n - 3]) == 119 && front_lower(path[n - 2]) == 115 && front_lower(path[n - 1]) == 99;
+    return ws || wsc;
+}
+// A file dropped on the window loads like File > Open ROM.
+fn front_poll_drop() {
+    var dropped: u8[4096] = [0; 4096];
+    let n = hostdrop_poll(dropped[..]);
+    if n == 0 { return; }
+    if n < 0 { front_notify("Dropped path is too long"); return; }
+    if front_dialog { return; }
+    if link_in_room() { front_notify("Leave the room before opening a ROM"); return; }
+    if !front_has_rom_extension(dropped[..n]) { front_notify("Drop a .ws or .wsc file"); return; }
+    front_load(dropped[..n]);
 }
 
 fn front_update_fullscreen() {
