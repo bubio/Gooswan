@@ -43,7 +43,7 @@ def check_payload(payload, root, install):
     subprocess.run(['desktop-file-validate', str(desktop)], check=True)
     documents = (f'usr/share/doc/gooswan/{name}' for name in DOCUMENTS)
     for name in ('usr/share/icons/hicolor/256x256/apps/gooswan.png',
-                 *documents, 'usr/share/licenses/gooswan/OFL.txt'):
+                 *documents, 'usr/share/licenses/gooswan/Nikumaru-LICENSE.txt'):
         assert (tree / name).is_file(), name
         # Minimal distro images can intentionally suppress installed documentation.
         # Its presence in the package is checked above, independent of that policy.

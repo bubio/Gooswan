@@ -29,7 +29,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(set(result.namelist()), {
                     'Gooswan/Gooswan.AppImage', 'Gooswan/README.md',
                     'Gooswan/THIRD_PARTY_NOTICES.md', 'Gooswan/docs/user-guide.md',
-                    'Gooswan/licenses/OFL.txt'})
+                    'Gooswan/licenses/Nikumaru-LICENSE.txt'})
                 if os.name != 'nt':
                     self.assertEqual(result.getinfo('Gooswan/Gooswan.AppImage').external_attr >> 16 & 0o777, 0o755)
 

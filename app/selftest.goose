@@ -191,8 +191,8 @@ fn front_smoke_before() {
         gfx::inject_mouse(24.0 * scale, 12.0 * scale, gfx::MOUSE_LEFT, false);
     }
     if t == 36 { frontend_check("File menu opens", front_menu_open); }
-    if t == 37 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 154.0 * scale, gfx::MOUSE_LEFT, true); }
-    if t == 38 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 154.0 * scale, gfx::MOUSE_LEFT, false); }
+    if t == 37 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 111.0 * scale, gfx::MOUSE_LEFT, true); }
+    if t == 38 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 111.0 * scale, gfx::MOUSE_LEFT, false); }
     if t == 39 {
         frontend_check("menu opens Settings", front_settings);
         frontend_check("menu click does not change BIOS", settings.bios == 0);
@@ -307,10 +307,10 @@ fn frontend_dialog_test() {
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("File menu reopens after Cancel", front_menu_open);
-    gfx::inject_mouse(60.0, 154.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(60.0, 111.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     frontend_check("Settings menu works after Cancel", front_action == FrontAction.OpenSettings);
     front_do_action();
-    gfx::inject_mouse(60.0, 154.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    gfx::inject_mouse(60.0, 111.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("Settings window opens after Cancel", front_settings);
     // Cancelling a keyboard-opened picker must return focus to that dialog.
     front_dialog = true; front_finish_dialog(2, ""); frontend_dialog_frame();
@@ -356,8 +356,8 @@ fn front_cancel_before() {
     }
     if step == 10 { gfx::inject_mouse(16.0 * density, 12.0 * density, gfx::MOUSE_LEFT, false); }
     if step == 11 { frontend_check("native File menu reopens after Cancel", front_menu_open); }
-    if step == 12 { gfx::inject_mouse(60.0 * density, 154.0 * density, gfx::MOUSE_LEFT, true); }
-    if step == 13 { gfx::inject_mouse(60.0 * density, 154.0 * density, gfx::MOUSE_LEFT, false); }
+    if step == 12 { gfx::inject_mouse(60.0 * density, 111.0 * density, gfx::MOUSE_LEFT, true); }
+    if step == 13 { gfx::inject_mouse(60.0 * density, 111.0 * density, gfx::MOUSE_LEFT, false); }
     if step == 14 {
         frontend_check("native Settings works after Cancel", front_settings);
         let result = str("cancel_test: ", frontend_pass, " passed, ", frontend_fail, " failed");

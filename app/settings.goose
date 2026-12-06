@@ -34,6 +34,8 @@ struct Settings {
     rotation:       i64         = 0,
     linear:         bool        = false,
     enhanced_audio: bool        = true,
+    theme:          i64         = 2,
+    accent:         i64         = 0,
     rotate_input:   bool        = true,
     bios:           i64         = 0,
     recent:         AppText[10] = [default<AppText>(); 10],
@@ -74,6 +76,8 @@ fn settings_parse(source: const u8[:]) -> bool {
     settings.rotation = clamp(hostconfig_int("", "rotation", settings.rotation), 0, 2);
     settings.linear = hostconfig_bool("", "bilinear", settings.linear);
     settings.enhanced_audio = hostconfig_bool("", "enhanced_audio", settings.enhanced_audio);
+    settings.theme = clamp(hostconfig_int("", "theme", settings.theme), 0, 2);
+    settings.accent = clamp(hostconfig_int("", "accent", settings.accent), 0, 4);
     settings.rotate_input = hostconfig_bool("", "rotate_input_with_screen", settings.rotate_input);
     settings.bios = clamp(hostconfig_int("", "bios", settings.bios), 0, 3);
     for i in 10 {
@@ -94,10 +98,10 @@ fn settings_parse(source: const u8[:]) -> bool {
     return true;
 }
 fn settings_encode() -> u8[>..] {
-    var out = str("# Gooswan settings. BIOS: 0=direct, 1=WS, 2=WSC, 3=Crystal.\n",
+    var out = str("# Gooswan settings. BIOS: 0=direct, 1=WS, 2=WSC, 3=Crystal. Theme: 0=system, 1=light, 2=dark. Accent: 0=blue, 1=yellow, 2=red, 3=indigo, 4=pink.\n",
         "scale = ", settings.scale, "\nvolume = ", settings.volume,
         "\nfullscreen = ", settings.fullscreen, "\nrotation = ", settings.rotation,
-        "\nbilinear = ", settings.linear, "\nenhanced_audio = ", settings.enhanced_audio, "\nrotate_input_with_screen = ", settings.rotate_input,
+        "\nbilinear = ", settings.linear, "\nenhanced_audio = ", settings.enhanced_audio, "\ntheme = ", settings.theme, "\naccent = ", settings.accent, "\nrotate_input_with_screen = ", settings.rotate_input,
         "\nbios = ", settings.bios, "\nrecent_files = [");
     for i in settings.recent_count {
         if i > 0 { out.append(", "); }

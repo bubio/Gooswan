@@ -7,7 +7,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 RELEASES = ROOT / 'dist/releases'
 DOCUMENTS = ('README.md', 'THIRD_PARTY_NOTICES.md', 'docs/user-guide.md')
-WRAPPER_FILES = (*DOCUMENTS, 'licenses/OFL.txt')
+WRAPPER_FILES = (*DOCUMENTS, 'licenses/Nikumaru-LICENSE.txt')
 
 
 def version():
@@ -25,7 +25,7 @@ def copy_file(source, destination):
 def documents(folder):
     for name in DOCUMENTS:
         copy_file(ROOT / name, folder / name)
-    copy_file(ROOT / 'assets/fonts/OFL.txt', folder / 'licenses/OFL.txt')
+    copy_file(ROOT / 'assets/fonts/Nikumaru-LICENSE.txt', folder / 'licenses/Nikumaru-LICENSE.txt')
 
 
 def archive(stage, output):

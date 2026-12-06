@@ -70,8 +70,9 @@ fn front_draw_video(video: FrontVideo&) {
 
     let screen = gfx::screen_size();
     let density = max(hostwindow_scale(), 1.0);
-    let top = if front_check { 0.0 } else { FRONT_MENU_HEIGHT * density };
-    let bottom = if front_check { 0.0 } else { FRONT_STATUS_HEIGHT * density };
+    let chrome = !front_check && front_chrome_visible();
+    let top = if chrome { FRONT_MENU_HEIGHT * density } else { 0.0 };
+    let bottom = if chrome { FRONT_STATUS_HEIGHT * density } else { 0.0 };
     let available_w = screen.x as f32;
     let available_h = max(screen.y - top - bottom, 1.0);
     let zoom = min(available_w / w, available_h / h);

@@ -1,0 +1,18 @@
+07Nikumaru Font (07にくまるフォント)
+
+Copyright (C) 2002-2014 M+ FONTS PROJECT
+Copyright (C) 2014 Fontna.com
+Copyright (C) 2014 Kato Masashi
+
+Nikumaru Font is derived from the M+ outline fonts (M+ TESTFLIGHT) and is
+distributed under the M+ FONTS license, copied below. See http://www.fontna.com/
+
+-----------------------------------------------------------------------------
+M+ FONTS                                Copyright (C) 2002-2014 M+ FONTS PROJECT
+
+These fonts are free software.
+Unlimited permission is granted to use, copy, and distribute them, with
+or without modification, either commercially or noncommercially.
+THESE FONTS ARE PROVIDED "AS IS" WITHOUT WARRANTY.
+
+http://mplus-fonts.sourceforge.jp/mplus-outline-fonts/

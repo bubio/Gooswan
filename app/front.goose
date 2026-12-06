@@ -123,7 +123,8 @@ fn front_main() {
     }
     settings_load();
     let w, h = front_video_size();
-    if !gfx::open("Gooswan", w * settings.scale, h * settings.scale + (if front_check { 0 } else { front_chrome_height() }), gfx::NO_VSYNC | gfx::WINDOW_RESIZABLE) { print("gfx: ", gfx::error()); exit(3); }
+    hostplatform_init();
+    if !gfx::open("Gooswan", w * settings.scale, (if front_check { h * settings.scale } else { front_window_height(h, settings.scale) }), gfx::NO_VSYNC | gfx::WINDOW_RESIZABLE) { print("gfx: ", gfx::error()); exit(3); }
     hostplatform_open();
     hostwindow_icon(embed_file("../assets/icons/gooswan.bmp"));
     front_resize();
@@ -163,6 +164,7 @@ fn front_main() {
         }
         hostpad_poll();
         front_scale_ui();
+        front_theme_poll();
         ui::input_from_gfx(front_ui);
         front_shortcuts();
         front_smoke_before();
