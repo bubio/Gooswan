@@ -6,6 +6,22 @@ goose_version=v2026.5
 project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 # Keep compiler caches local too, unless the caller explicitly chooses a cache.
 export GOOSE_HOME="${GOOSE_HOME:-$project_root/.goose}"
+
+# unzip vanished from the GitHub Windows runner image (20261207.335);
+# fall back to PowerShell's Expand-Archive, which ships with Windows.
+extract_zip() {
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q "$1" -d "$2"
+    elif command -v powershell.exe >/dev/null 2>&1; then
+        archive_win=$(cygpath -w "$1")
+        dest_win=$(cygpath -w "$2")
+        powershell.exe -NoProfile -NonInteractive -Command \
+            "Expand-Archive -LiteralPath '$archive_win' -DestinationPath '$dest_win' -Force"
+    else
+        echo "Need unzip or powershell.exe to extract $1" >&2
+        exit 1
+    fi
+}
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64)
         asset=linux-x64.tar.gz
@@ -48,7 +64,7 @@ if [ ! -x "$install_dir/$compiler" ]; then
         exit 1
     fi
     case "$asset" in
-        *.zip) unzip -q "$staging/$archive" -d "$staging" ;;
+        *.zip) extract_zip "$staging/$archive" "$staging" ;;
         *) tar -xzf "$staging/$archive" -C "$staging" ;;
     esac
     if [ ! -x "$staging/$release_dir/$compiler" ]; then
