@@ -122,10 +122,14 @@ fn frontend_bios_eeprom_test() {
     let legacy: u8[2048] = [0x44; 2048];
     frontend_check("create legacy ROM EEPROM", write_file(legacy_save_path(path, core::SAVE_INTERNAL_EEPROM), legacy[..]));
     front_load(path);
+    // front_load canonicalizes front_path (symlinks, short names), and
+    // config saves are keyed by that path's hash; use it, not the raw
+    // fixture path, or the hash differs on macOS and Windows.
+    let rom_path = str(front_path);
     frontend_check("ROM switch keeps BIOS settings over old sidecar", front_path.len > 0 && front_bios_kind == 1 && frontend_internal_is(0x22));
     frontend_set_internal(0x55);
-    frontend_check("BIOS cartridge updates console and config save", front_save_media() && frontend_saved_internal_is(bios_eeprom_path(1), 0x55) && frontend_saved_internal_is(save_path(path, core::SAVE_INTERNAL_EEPROM), 0x55));
-    frontend_check("legacy sidecar left untouched by writes", frontend_saved_internal_is(legacy_save_path(path, core::SAVE_INTERNAL_EEPROM), 0x44));
+    frontend_check("BIOS cartridge updates console and config save", front_save_media() && frontend_saved_internal_is(bios_eeprom_path(1), 0x55) && frontend_saved_internal_is(save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x55));
+    frontend_check("legacy sidecar left untouched by writes", frontend_saved_internal_is(legacy_save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x44));
     settings.bios = 0; front_reset();
     frontend_check("direct boot retains ROM-local EEPROM", front_bios_kind == 0 && frontend_internal_is(0x55));
     frontend_set_internal(0x66);
@@ -140,13 +144,13 @@ fn frontend_bios_eeprom_test() {
     // saves/ has none, and writes go to saves/ without touching it.
     settings.bios = 0; front_load(path);
     frontend_check("config save wins over legacy sidecar", frontend_internal_is(0x66));
-    delete_file(save_path(path, core::SAVE_INTERNAL_EEPROM));
+    delete_file(save_path(rom_path, core::SAVE_INTERNAL_EEPROM));
     frontend_set_internal(0);
-    load_saves(path);
+    load_saves(rom_path);
     frontend_check("legacy sidecar imported when config save absent", frontend_internal_is(0x44));
     frontend_set_internal(0x77);
-    frontend_check("write goes to config saves", front_save_media() && frontend_saved_internal_is(save_path(path, core::SAVE_INTERNAL_EEPROM), 0x77));
-    frontend_check("legacy sidecar still untouched after migration", frontend_saved_internal_is(legacy_save_path(path, core::SAVE_INTERNAL_EEPROM), 0x44));
+    frontend_check("write goes to config saves", front_save_media() && frontend_saved_internal_is(save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x77));
+    frontend_check("legacy sidecar still untouched after migration", frontend_saved_internal_is(legacy_save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x44));
     // Save-state slots: slot 1 keeps the legacy name, others are separate.
     front_save_state(1);
     frontend_check("slot 1 uses legacy state name", front_state_exists(1) && !front_state_exists(2));
@@ -177,8 +181,8 @@ fn frontend_bios_eeprom_test() {
     frontend_check("BIOS EEPROM write failure is reported", !front_save_media() && frontend_internal_is(0x66));
     settings_dir = str(previous_dir);
     front_loaded = false; front_bios_kind = 0;
-    delete_file(config_path("blocked")); delete_file(path); delete_file(legacy_save_path(path, core::SAVE_INTERNAL_EEPROM));
-    delete_file(save_path(path, core::SAVE_INTERNAL_EEPROM)); delete_dir(config_path("saves"));
+    delete_file(config_path("blocked")); delete_file(path); delete_file(legacy_save_path(rom_path, core::SAVE_INTERNAL_EEPROM));
+    delete_file(save_path(rom_path, core::SAVE_INTERNAL_EEPROM)); delete_dir(config_path("saves"));
     for kind in 1..4 { settings.bios = kind; delete_file(front_bios_path()); delete_file(bios_eeprom_path(kind)); }
     delete_dir(config_path("bios"));
 }
