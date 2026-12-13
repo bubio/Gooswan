@@ -43,17 +43,20 @@ fn rd8(p: i64) -> u8 {
     if !ws_mode { return mem[p]; }
     if boot_enabled && p >= 0x100000 - boot_size { return boot_image[p - (0x100000 - boot_size)]; }
     if p < 0x10000 { if model_mono && p >= 0x4000 { return 0x90; } return mem[p]; }  // mono: 16 KB of WRAM, open bus above
-    if p < 0x20000 { if sram_size == 0 { return 0x90; } return sram[((ram_bank() << 16) | (p & 0xFFFF)) % sram_size]; }
+    if p < 0x20000 { if sram_size == 0 { return 0x90; } return sram[sram_base | ((p & 0xFFFF) & sram_mask)]; }
     if rom.len == 0 { return 0xFF; }
     // Banked windows and the linear window decode as Swanium's cartridge:
     // (bank << 16 | offset) and (C0 << 20 | address), modulo the ROM. A
     // non-power-of-two image (WSHWTest's 768 KB) sits at the top of the
     // next power-of-two space, as on a real cartridge; below it is open bus.
+    // rom_span is a power of two, so the modulo is a mask; the bank part
+    // is precomputed into rom0_base/rom1_base/linear_base on bank writes
+    // (refresh_bank_bases), leaving one OR and one subtract per read.
     var off: i64 = 0;
-    if p < 0x30000 { off = (rom0_bank() << 16) | (p & 0xFFFF); }
-    else if p < 0x40000 { off = (rom1_bank() << 16) | (p & 0xFFFF); }
-    else { off = (bk_linear << 20) | (p & 0xFFFFF); }
-    let idx: i64 = (off % rom_span) - (rom_span - rom.len);
+    if p < 0x30000 { off = rom0_base | ((p & 0xFFFF) & rom_mask); }
+    else if p < 0x40000 { off = rom1_base | ((p & 0xFFFF) & rom_mask); }
+    else { off = linear_base | ((p & 0xFFFFF) & rom_mask); }
+    let idx: i64 = off - rom_bias;
     if idx < 0 { return 0xFF; }
     return rom[idx];
 }
@@ -68,6 +71,28 @@ var rom_span:    i64  = 1; // smallest power of two >= the ROM size
 fn ram_bank() -> i64 { if mapper_2003 { return bk_ram | (bk_ram_hi << 8); } return bk_ram; }
 fn rom0_bank() -> i64 { if mapper_2003 { return bk_rom0 | (bk_rom0_hi << 8); } return bk_rom0; }
 fn rom1_bank() -> i64 { if mapper_2003 { return bk_rom1 | (bk_rom1_hi << 8); } return bk_rom1; }
+
+// Precomputed window bases for rd8/wb8 (see there): the bank part of
+// each window address, already masked into the ROM/SRAM space, plus
+// the masks and the top-alignment bias. Derived state only: refreshed
+// wherever a bank register, the mapper flag, rom_span or sram_size
+// changes (bank port writes, ws_boot, state restore), never saved.
+var rom_mask:    i64 = 0;
+var rom_bias:    i64 = 0;
+var rom0_base:   i64 = 0;
+var rom1_base:   i64 = 0;
+var linear_base: i64 = 0;
+var sram_mask:   i64 = 0;
+var sram_base:   i64 = 0;
+fn refresh_bank_bases() {
+    rom_mask = rom_span - 1;
+    rom_bias = rom_span - rom.len;
+    rom0_base = (rom0_bank() << 16) & rom_mask;
+    rom1_base = (rom1_bank() << 16) & rom_mask;
+    linear_base = (bk_linear << 20) & rom_mask;
+    sram_mask = if sram_size > 0 { sram_size - 1 } else { 0 };
+    sram_base = (ram_bank() << 16) & sram_mask;
+}
 
 // CPU read of I/O port p (0x00-0xFF). Ports with live hardware state
 // (line counter, interrupt cause, keypad, EEPROM/RTC, mixer readback,
@@ -191,11 +216,12 @@ fn port_wr(p: i64, v: i64) {
     else if p >= BANK16_RAM && p <= BANK16_ROM1 + 1 && mapper_2003 {
         if p == BANK16_RAM { bk_ram = v; } else if p == BANK16_RAM + 1 { bk_ram_hi = v; } else if p == BANK16_ROM0 { bk_rom0 = v; }
         else if p == BANK16_ROM0 + 1 { bk_rom0_hi = v; } else if p == BANK16_ROM1 { bk_rom1 = v; } else { bk_rom1_hi = v; }
+        refresh_bank_bases();
     }
-    else if p == BANK_LINEAR { bk_linear = v & 0x3F; }
-    else if p == BANK_RAM { bk_ram = v; }
-    else if p == BANK_ROM0 { bk_rom0 = v; }
-    else if p == BANK_ROM1 { bk_rom1 = v; }
+    else if p == BANK_LINEAR { bk_linear = v & 0x3F; refresh_bank_bases(); }
+    else if p == BANK_RAM { bk_ram = v; refresh_bank_bases(); }
+    else if p == BANK_ROM0 { bk_rom0 = v; refresh_bank_bases(); }
+    else if p == BANK_ROM1 { bk_rom1 = v; refresh_bank_bases(); }
 }
 
 fn hbl_count() -> i64 { io_ports[HBLANK_TIMER_COUNTER] | ((io_ports[HBLANK_TIMER_COUNTER + 1] as i64) << 8) }
@@ -233,8 +259,19 @@ fn ws_line_events() {
 
 // The sample point of an IN may cross a scanline boundary before the
 // instruction retires. last_line prevents clocking that boundary twice.
+// next_line_at caches the absolute cycle of the next boundary so the
+// per-instruction call usually costs one comparison instead of a
+// modulo and a division; derived from ws_cycles/last_line, refreshed
+// at boot and on state restore, never saved.
+var next_line_at: i64 = 256;
+fn refresh_next_line() {
+    next_line_at = ws_cycles - (ws_cycles % FRAME_CYCLES) + (last_line + 1) * 256;
+    if next_line_at <= ws_cycles { next_line_at = ws_cycles; }  // model behind: process on the next call
+}
 fn ws_scanline_events(cycles: i64) {
+    if cycles < next_line_at && next_line_at - cycles <= 256 { return; }
     let line: i64 = (cycles % FRAME_CYCLES) / 256;
+    next_line_at = cycles - (cycles % FRAME_CYCLES) + (line + 1) * 256;
     while last_line != line {
         last_line += 1; if last_line >= 159 { last_line = 0; }
         tick_hbl();
@@ -298,11 +335,12 @@ fn ws_boot() {
     bk_ram_hi = 0xFF; bk_rom0_hi = 0xFF; bk_rom1_hi = 0xFF;
     mapper_2003 = rom.len > 16 && (rom[rom.len - 3] as i64) == 1;
     rom_span = 1; while rom_span < rom.len { rom_span *= 2; }
+    refresh_bank_bases();
     serial_reset();
     int_cause = 0; key_select = 0; keys_state = 0; cpu_halted = false; sys_ctrl1 = 0x02;
     irq_inhibit = 0; trap_inhibit = 0; irq_ret_override = -1;
     ea_register_changes = 0; xfer_flag = false;
-    ws_cycles = 0; last_line = 0; lfsr = 0; noise_counter = 0; last_tick = 0; init_cyc(); init_io_masks();
+    ws_cycles = 0; last_line = 0; next_line_at = 256; lfsr = 0; noise_counter = 0; last_tick = 0; init_cyc(); init_io_masks();
     for i in 8 { r[i] = 0; }
     for i in 4 { seg[i] = 0; }
     seg[1] = 0xFFFF; ip = 0; flags = 0;
