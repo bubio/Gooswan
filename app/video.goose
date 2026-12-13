@@ -38,7 +38,15 @@ fn front_video_pixel_index(x: i64, y: i64, rotation: i64) -> i64 {
         _ => y * core::SCREEN_W + x,
     };
 }
+// RGB444 -> packed RGB bytes, built once in front_video_open: the
+// per-frame conversion is then one table read per pixel instead of
+// three shift/mask/multiply expansions.
+var front_color_lut: i64[4096] = [0; 4096];
+
 fn front_video_open() -> FrontVideo {
+    for c in 4096 {
+        front_color_lut[c] = (((c >> 8) & 15) * 17) | ((((c >> 4) & 15) * 17) << 8) | (((c & 15) * 17) << 16);
+    }
     let w, h = front_video_size();
     return FrontVideo {
         texture:  gfx::texture2d(w, h),
@@ -56,14 +64,30 @@ fn front_draw_video(video: FrontVideo&) {
         video.texture = gfx::texture2d(w, h);
         video.width = w; video.height = h;
     }
-    for y in core::SCREEN_H {
-        for x in core::SCREEN_W {
-            let color = if front_loaded { core::pixel(x, y) } else { 0 };
-            let dst = front_video_pixel_index(x, y, settings.rotation) * 4;
-            video.pixels[dst] = (((color >> 8) & 15) * 17) as! u8;
-            video.pixels[dst + 1] = (((color >> 4) & 15) * 17) as! u8;
-            video.pixels[dst + 2] = ((color & 15) * 17) as! u8;
-            video.pixels[dst + 3] = 255;
+    if settings.rotation == 0 {
+        var dst: i64 = 0;
+        for y in core::SCREEN_H {
+            for x in core::SCREEN_W {
+                let color = if front_loaded { core::pixel(x, y) } else { 0 };
+                let v: i64 = front_color_lut[color & 0xFFF];
+                video.pixels[dst] = (v & 0xFF) as! u8;
+                video.pixels[dst + 1] = ((v >> 8) & 0xFF) as! u8;
+                video.pixels[dst + 2] = ((v >> 16) & 0xFF) as! u8;
+                video.pixels[dst + 3] = 255;
+                dst += 4;
+            }
+        }
+    } else {
+        for y in core::SCREEN_H {
+            for x in core::SCREEN_W {
+                let color = if front_loaded { core::pixel(x, y) } else { 0 };
+                let dst = front_video_pixel_index(x, y, settings.rotation) * 4;
+                let v: i64 = front_color_lut[color & 0xFFF];
+                video.pixels[dst] = (v & 0xFF) as! u8;
+                video.pixels[dst + 1] = ((v >> 8) & 0xFF) as! u8;
+                video.pixels[dst + 2] = ((v >> 16) & 0xFF) as! u8;
+                video.pixels[dst + 3] = 255;
+            }
         }
     }
     gfx::update_texture(video.texture, video.pixels[..]);

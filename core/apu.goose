@@ -166,6 +166,16 @@ fn apu_tick(dc: i64) {
     let clock_wave_lfsr = noise_enabled && !noise_mode;
     var prepaid = sweep_prepaid;
     sweep_prepaid = 0;
+    // Invariant across the chunk loop (nothing in it writes SND_CTRL,
+    // SND_TEST or the noise enable bit): hoisted out of the chunk
+    // loop. The inline fast paths below are the
+    // exact dc < period / dc <= counter cases of the helpers they
+    // replace, so results are unchanged; the helpers still run
+    // whenever a boundary is crossed.
+    let sweep_on = (ctrl & 0x44) == 0x44;
+    let fast_sweep = sweep_on && ((io_ports[SND_TEST] as i64) & 0x02) != 0;
+    let enhanced = aud_enabled && audio_hq;
+    let noise_level = clock_noise_level_mode(ctrl);
     var remaining = dc;
     while remaining > 0 {
         // Advance in bulk, but never past the next output sample. The
@@ -176,10 +186,7 @@ fn apu_tick(dc: i64) {
         // What still forces one cycle at a time is anything whose
         // ordering inside the chunk is observable: the SDMA latch
         // and the fast-sweep test mode.
-        let sweep_on = (ctrl & 0x44) == 0x44;
-        let fast_sweep = sweep_on && ((io_ports[SND_TEST] as i64) & 0x02) != 0;
         let sdma_on = !model_mono && ((io_ports[SDMA_CTRL] as i64) & 0x80) != 0;
-        let enhanced = aud_enabled && audio_hq;
         var chunk = if aud_enabled { min(remaining, 128 - aud_acc) } else { remaining };
         // Voice interpolation accumulates per chunk, so where the old
         // feature loop ran it cycle by cycle (sweep or noise on), keep
@@ -196,24 +203,41 @@ fn apu_tick(dc: i64) {
         }
         if enhanced {
             for ch in 4 {
-                if (ctrl & (1 << ch)) != 0 && !(ch == 3 && clock_noise_level_mode(ctrl)) { enh_acc[ch] += apu_chan_integral(ch, chunk); }
+                if (ctrl & (1 << ch)) != 0 && !(ch == 3 && noise_level) {
+                    if chunk < ch_period[ch] { enh_acc[ch] += ch_sample[ch] * chunk; }
+                    else { enh_acc[ch] += apu_chan_integral(ch, chunk); }
+                }
             }
         }
-        sdma_tick(chunk);
-        if enhanced { vq_accumulate(chunk); }
+        if sdma_on { sdma_tick(chunk); } else { sdma_running = false; sdma_clock = 0; }
+        if enhanced {
+            // Voice off: the reset above zeroed the interpolation
+            // queue, so vq_accumulate would add a zero level; only
+            // its vq_pos advance is observable (voice_feed's clamp).
+            if (ctrl & 0x20) != 0 { vq_accumulate(chunk); } else { vq_pos += chunk; }
+        }
         var noise_integral: i64 = 0;
         if clock_noise {
-            if enhanced { noise_integral = noise_tick_integral(chunk); }
+            if chunk <= noise_counter {
+                if enhanced { noise_integral = (lfsr & 1) * chunk; }
+                noise_counter -= chunk;
+            }
+            else if enhanced { noise_integral = noise_tick_integral(chunk); }
             else { noise_tick(chunk); }
         }
         let paid = min(prepaid, chunk);
         prepaid -= paid;
-        if chunk > paid { sweep_advance(chunk - paid); }
+        if chunk > paid {
+            if sweep_on { sweep_advance(chunk - paid); } else { fast_primed = false; }
+        }
         for ch in 4 {
-            if (ctrl & (1 << ch)) != 0 { apu_chan_advance(ch, chunk, ch == 3 && clock_wave_lfsr); }
+            if (ctrl & (1 << ch)) != 0 {
+                if chunk < ch_period[ch] { ch_period[ch] -= chunk; }
+                else { apu_chan_advance(ch, chunk, ch == 3 && clock_wave_lfsr); }
+            }
         }
         if enhanced {
-            if clock_noise_level_mode(ctrl) { enh_acc[3] += noise_integral * 15; }
+            if noise_level { enh_acc[3] += noise_integral * 15; }
             enh_cycles += chunk;
         }
         if aud_enabled {
@@ -222,6 +246,45 @@ fn apu_tick(dc: i64) {
         }
         remaining -= chunk;
     }
+}
+
+// Deferred APU advance: ws_line_events owes the APU each
+// instruction's cycles instead of calling apu_tick per instruction
+// (the call and its chunk scaffolding cost more than the bulk work
+// itself). The debt is paid at every point where the CPU could
+// observe or disturb APU state: port reads/writes (flush at
+// port_rd/port_wr entry, before the access and its sweep
+// pre-charge), writes into the waveform RAM (wb8), the frame end,
+// and whenever 256 cycles have accrued. Between flushes the sound
+// registers and waveform RAM cannot change, and apu_tick's bulk
+// forms (closed-form noise, sweep-tick chunk stops, channel
+// integrals) make a deferred advance identical to per-instruction
+// advances. Three modes keep the old per-instruction advance
+// because their chunk granularity is observable or bulk buys
+// nothing: SDMA (its latch steps and source reads are timed to
+// the cycle), fast-sweep test mode (one sweep tick per cycle),
+// and enhanced voice interpolation (midpoint-sampled per chunk).
+var apu_pending: i64 = 0;
+
+fn apu_flush() {
+    if apu_pending > 0 {
+        let dc: i64 = apu_pending;
+        apu_pending = 0;
+        apu_tick(dc);
+    }
+}
+
+fn apu_defer(dc: i64) {
+    let ctrl: i64 = io_ports[SND_CTRL];
+    if (!model_mono && (io_ports[SDMA_CTRL] & 0x80) != 0)
+        || ((ctrl & 0x44) == 0x44 && (io_ports[SND_TEST] & 0x02) != 0)
+        || (aud_enabled && audio_hq && (ctrl & 0x20) != 0) {
+        apu_flush();
+        apu_tick(dc);
+        return;
+    }
+    apu_pending += dc;
+    if apu_pending >= 256 { apu_flush(); }
 }
 
 // ---- Audio sample stream (M5): one stereo sample per 128 CPU
