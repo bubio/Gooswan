@@ -1,9 +1,11 @@
 // V30MZ instruction cycle estimates fitted against WSTimingTest and NEC's clock table.
 namespace core;
 
-var cyc_tab:   i64[256] = [0; 256]; // per-opcode cycle estimates for the WS timing model (fitted against WSTimingTest)
-var dbg_taken: bool     = false;     // last branch outcome, for the cycle estimator
-var dbg_back:  bool     = false;     // last branch jumped backward
+var cyc_tab:   i64[256]  = [0; 256]; // per-opcode cycle estimates for the WS timing model (fitted against WSTimingTest)
+var cyc_class: i64[256]  = [0; 256]; // est_cycles dispatch class per opcode (0 = table + EA premium)
+var cyc_xfer:  bool[256] = [false; 256]; // opcode sets the loop-tail transfer flag
+var dbg_taken: bool      = false;    // last branch outcome, for the cycle estimator
+var dbg_back:  bool      = false;    // last branch jumped backward
 // BX, BP, SI, DI changed by the preceding instruction.
 var ea_register_changes: i64  = 0;
 var xfer_flag:           bool = false; // a control transfer already executed in the current loop iteration (the loop tail then costs +2: second prefetch flush)
@@ -15,6 +17,8 @@ var cyc_in_exec:         bool = false; // true while exec_one runs under the WS 
 var d_valid:             bool = false; // a ModRM was decoded for the current instruction
 var d_rm:                i64  = 0; // r/m field of the current ModR/M
 var d_mod:               i64  = 0;
+var d_ea_kind:           i64  = 0; // 0 register/none, 1 two-register EA, 2 one-register EA, 3 direct disp16
+var d_ea_bit:            i64  = 0; // ea_register_changes bit for a one-register EA
 // Base cycle count per opcode byte for the WS timing model: the cost
 // of the register / simplest form. est_cycles adds the form-dependent
 // parts (memory operands, EA premiums, branch outcome, REP counts) on
@@ -48,22 +52,39 @@ fn init_cyc() {
     cyc_tab[0xE8] = 3; cyc_tab[0xE9] = 2; cyc_tab[0xEA] = 5; cyc_tab[0xEB] = 2;
     cyc_tab[0xF1] = 41; cyc_tab[0xF4] = 12; cyc_tab[0xF5] = 4; cyc_tab[0xF6] = 5; cyc_tab[0xF7] = 5; cyc_tab[0xFE] = 3; cyc_tab[0xFF] = 5;
     cyc_tab[0xF8] = 4; cyc_tab[0xF9] = 4; cyc_tab[0xFA] = 4; cyc_tab[0xFB] = 4; cyc_tab[0xFC] = 4; cyc_tab[0xFD] = 4;
+    for i in 256 { cyc_class[i] = 0; cyc_xfer[i] = false; }
+    for i in 0x40 { cyc_class[i] = 1; }  // ALU block
+    cyc_class[0xF6] = 2; cyc_class[0xF7] = 2;
+    cyc_class[0xFF] = 3; cyc_class[0xFE] = 4;
+    for i in 16 { cyc_class[0x70 + i] = 5; }
+    for i in 4 { cyc_class[0xE0 + i] = 6; cyc_class[0x80 + i] = 14; cyc_class[0x6C + i] = 8; }
+    cyc_class[0xC0] = 7; cyc_class[0xC1] = 7;
+    for i in 4 { cyc_class[0xD0 + i] = 7; }
+    for i in 12 { cyc_class[0xA4 + i] = 8; }
+    cyc_class[0xA8] = 0; cyc_class[0xA9] = 0;  // TEST accumulator is a plain table cost
+    cyc_class[0x69] = 9; cyc_class[0x6B] = 9;
+    cyc_class[0x84] = 10; cyc_class[0x85] = 10;
+    cyc_class[0x86] = 11; cyc_class[0x87] = 11;
+    cyc_class[0x8E] = 12; cyc_class[0x8F] = 13;
+    cyc_class[0xC4] = 15; cyc_class[0xC5] = 15;
+    cyc_xfer[0xE8] = true; cyc_xfer[0xE9] = true; cyc_xfer[0xEA] = true; cyc_xfer[0xEB] = true;
+    cyc_xfer[0x9A] = true; cyc_xfer[0xC2] = true; cyc_xfer[0xC3] = true;
+    cyc_xfer[0xCA] = true; cyc_xfer[0xCB] = true; cyc_xfer[0xCF] = true;
 }
 
 // Extra cost of a two-register EA ([bx+si] style forms) over a one-register
 // or direct EA, per WSTimingTest's addressing page. LEA/LES/LDS/POP-mem pay
 // only 1; most other ModRM ops pay 2.
 fn ea_premium(op: i64) -> i64 {
-    if !d_valid || d_isreg { return 0; }
+    if !d_valid || d_ea_kind == 0 { return 0; }
     if op >= 0xD8 && op <= 0xDF { return 0; }
-    if d_rm <= 3 {
+    if d_ea_kind == 1 {
         return if op == 0x8D || op == 0xC4 || op == 0xC5 || op == 0x8F { 1 } else { 2 };
     }
     // A two-register address already carries its own address-generation cost.
     // LEA and direct disp16 addresses do not pay a register dependency stall.
-    if op == 0x8D || (d_rm == 6 && d_mod == 0) { return 0; }
-    let base_bit = match d_rm { 4 => 4, 5 => 8, 6 => 2, _ => 1 };
-    return if (ea_register_changes & base_bit) != 0 { 1 } else { 0 };
+    if d_ea_kind == 3 || op == 0x8D { return 0; }
+    return if (ea_register_changes & d_ea_bit) != 0 { 1 } else { 0 };
 }
 
 fn cyc_alu(op: i64) -> i64 {
@@ -145,41 +166,43 @@ fn est_cycles(pre_cx: i64) -> i64 {
     var c:         i64  = 0;
     var is_tail:   bool = false;
     var sets_xfer: bool = false;
-    if rep_prefix != 0 && ((op >= 0xA4 && op <= 0xAF) || (op >= 0x6C && op <= 0x6F)) {
+    let cls: i64 = cyc_class[op];
+    if cls == 8 && rep_prefix != 0 {
         var n: i64 = pre_cx - r[1]; if n < 0 { n += 65536; }
         c = rep_cost(op, n);
     }
-    else if op == 0xF6 || op == 0xF7 { c = cyc_f6f7(op) + ea_premium(op); }
-    else if op == 0xFF { c = cyc_ff() + ea_premium(op); if d_reg >= 2 && d_reg <= 5 { sets_xfer = true; } }
-    else if op == 0xFE { c = cyc_fe() + ea_premium(op); if d_reg >= 2 && d_reg <= 5 { sets_xfer = true; } }
-    else if op >= 0x70 && op <= 0x7F {
+    else if cls == 0 {
+        c = cyc_tab[op] + ea_premium(op);
+        if (op == 0xE9 || op == 0xEB) && dbg_odd { c += 1; }
+        sets_xfer = cyc_xfer[op];
+    }
+    else if cls == 1 { c = cyc_alu(op); }
+    else if cls == 14 { if d_isreg { c = 1; } else { c = 3 + ea_premium(op); } }
+    else if cls == 5 {
         if dbg_taken {
             sets_xfer = true;
             if dbg_back { is_tail = true; c = 5; } else { c = 2; }
             if dbg_odd { c += 1; }
         } else { c = 1; }
     }
-    else if op >= 0xE0 && op <= 0xE3 {
+    else if cls == 6 {
         c = cyc_loop(op);
         if dbg_taken { sets_xfer = true; if dbg_back { is_tail = true; } }
     }
-    else if (op >= 0xC0 && op <= 0xC1) || (op >= 0xD0 && op <= 0xD3) {
+    else if cls == 7 {
         // CL and immediate forms decode a count even if it masks to zero.
         c = (if op == 0xD0 || op == 0xD1 { 1 } else { 3 }) + (if d_isreg { 0 } else { 2 }) + ea_premium(op);
     }
-    else if op < 0x40 { c = cyc_alu(op); }
-    else if op == 0x69 || op == 0x6B { if d_isreg { c = 3; } else { c = 4 + ea_premium(op); } }
-    else if op == 0x84 || op == 0x85 { if d_isreg { c = 1; } else { c = 2 + ea_premium(op); } }
-    else if op == 0x86 || op == 0x87 { if d_isreg { c = 3; } else { c = 5 + ea_premium(op); } }
-    else if op == 0x8E { if d_isreg { c = 2; } else { c = 3 + ea_premium(op); } }
-    else if op == 0x8F { if d_isreg { c = 1; } else { c = 3 + ea_premium(op); } }
-    else if op >= 0x80 && op <= 0x83 { if d_isreg { c = 1; } else { c = 3 + ea_premium(op); } }
-    else if op == 0xC4 || op == 0xC5 { if d_isreg { c = 8; } else { c = 6 + ea_premium(op); } }
-    else {
-        c = cyc_tab[op] + ea_premium(op);
-        if (op == 0xE9 || op == 0xEB) && dbg_odd { c += 1; }
-        if op == 0xE8 || op == 0xE9 || op == 0xEA || op == 0xEB || op == 0x9A || op == 0xC2 || op == 0xC3 || op == 0xCA || op == 0xCB || op == 0xCF { sets_xfer = true; }
-    }
+    else if cls == 2 { c = cyc_f6f7(op) + ea_premium(op); }
+    else if cls == 3 { c = cyc_ff() + ea_premium(op); if d_reg >= 2 && d_reg <= 5 { sets_xfer = true; } }
+    else if cls == 4 { c = cyc_fe() + ea_premium(op); if d_reg >= 2 && d_reg <= 5 { sets_xfer = true; } }
+    else if cls == 9 { if d_isreg { c = 3; } else { c = 4 + ea_premium(op); } }
+    else if cls == 10 { if d_isreg { c = 1; } else { c = 2 + ea_premium(op); } }
+    else if cls == 11 { if d_isreg { c = 3; } else { c = 5 + ea_premium(op); } }
+    else if cls == 12 { if d_isreg { c = 2; } else { c = 3 + ea_premium(op); } }
+    else if cls == 13 { if d_isreg { c = 1; } else { c = 3 + ea_premium(op); } }
+    else if cls == 15 { if d_isreg { c = 8; } else { c = 6 + ea_premium(op); } }
+    else { c = cyc_tab[op] + ea_premium(op); }  // string op without REP
     if is_tail {
         if xfer_flag { c += 2; }
         // Short backward Jcc targets can reuse a prefetched word even

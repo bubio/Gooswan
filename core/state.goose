@@ -324,6 +324,7 @@ fn load_state_bytes(data: const u8[:]) -> bool {
     spr_any_on = snap[0].spr_any_on;
     spr_front_c = snap[0].spr_front_c;
     spr_front_on = snap[0].spr_front_on;
+    spr_gen += 1; s2_gen += 1;  // stamps from before the restore no longer match
     spr_latch = snap[0].spr_latch;
     spr_latch_n = snap[0].spr_latch_n;
     spr_next = snap[0].spr_next;
@@ -361,6 +362,6 @@ fn load_state_bytes(data: const u8[:]) -> bool {
     boot_image = snap[0].boot_image;
     boot_size = snap[0].boot_size;
     boot_enabled = snap[0].boot_enabled;
-    aud_buf = []; enh_reset(); vq_reset(voice_level); apu_pending = 0;
+    aud_buf = []; enh_reset(); vq_reset(voice_level); apu_pending = 0; apu_refresh_immediate();
     return true;
 }
