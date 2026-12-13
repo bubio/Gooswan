@@ -119,6 +119,7 @@ struct MachineState {
 
 fn save_state_bytes() -> u8[>..] {
     if serial_attached { return []; }
+    apu_flush();  // saved APU state is the current state, not the deferred debt
     var snap: MachineState[1] = [default<MachineState>(); 1];
     snap[0].mem = mem;
     snap[0].r = r;
@@ -360,6 +361,6 @@ fn load_state_bytes(data: const u8[:]) -> bool {
     boot_image = snap[0].boot_image;
     boot_size = snap[0].boot_size;
     boot_enabled = snap[0].boot_enabled;
-    aud_buf = []; enh_reset(); vq_reset(voice_level);
+    aud_buf = []; enh_reset(); vq_reset(voice_level); apu_pending = 0;
     return true;
 }

@@ -99,6 +99,7 @@ fn refresh_bank_bases() {
 // bank registers) are answered from that state; everything else reads
 // the stored byte through the SPHINX mask for the current mode.
 fn port_rd(p: i64) -> i64 {
+    apu_flush();  // deferred APU state must be current before any port observation
     let sample = match dbg_op { 0xE4 => 4, 0xE5 => 5, 0xEC, 0xED => 2, _ => 0 };
     if ws_mode && sample > 0 {
         if sweep_prepaid == 0 { sweep_advance(sample); sweep_prepaid = sample; }
@@ -182,6 +183,7 @@ var dbg_pwatch_val:  i64 = 0;
 // effects run: timer reloads, APU resets, DMA triggers, EEPROM/RTC
 // commands, bank switches.
 fn port_wr(p: i64, v: i64) {
+    apu_flush();  // deferred APU state must be current before the write lands
     if p == dbg_pwatch { dbg_pwatch_hits += 1; dbg_pwatch_last = ((seg[1] as i64) << 16) | dbg_ip; dbg_pwatch_val = v; }
     if ws_mode && sweep_prepaid == 0 && (dbg_op == 0xE6 || dbg_op == 0xE7 || dbg_op == 0xEE || dbg_op == 0xEF) { let pre: i64 = est_cycles(r[1]) - (if dbg_op == 0xE7 || dbg_op == 0xEF { 1 } else { 2 }); if pre > 0 { sweep_advance(pre); sweep_prepaid += pre; } }  // OUT: sweep runs until the write lands (once per instruction)
     if p >= HBLANK_TIMER_COUNTER && p <= VBLANK_TIMER_COUNTER + 1 { return; }  // HBL/VBL timer counters are read-only
@@ -252,7 +254,7 @@ fn tick_vbl() {
 }
 
 fn ws_line_events() {
-    apu_tick(ws_cycles - last_tick);
+    apu_defer(ws_cycles - last_tick);
     last_tick = ws_cycles;
     ws_scanline_events(ws_cycles);
 }
@@ -351,7 +353,7 @@ fn ws_boot() {
     io_ports[SND_MAIN_VOL] = 3;
     sys_ctrl1 = if model_mono { 0x86 } else { 0x87 };
     ws_prev_keys = 0; ws_total = 0; ws_unsupported = false; ws_frame_carry = 0;
-    sweep_prepaid = 0; sdma_running = false; sdma_clock = 0;
+    sweep_prepaid = 0; sdma_running = false; sdma_clock = 0; apu_pending = 0;
     aud_acc = 0; aud_buf = []; enh_reset(); vq_reset(0);
     spr_latch_valid = false; spr_latch_n = 0; spr_next_n = 0;
 }
@@ -377,7 +379,7 @@ fn ws_frame() {
             if dbg_ring_on { dbg_ring[dbg_ring_pos] = ((seg[1] as i64) << 24) | ((ip as i64) << 8) | (rd8(phys(seg[1], ip))); dbg_ring_pos = (dbg_ring_pos + 1) & 1023; }
             fault_chg = 0; cyc_in_exec = true; irq_ret_override = -1;
             let okc: bool = exec_one(); cyc_in_exec = false;
-            if !okc { ws_unsupported = true; return; }
+            if !okc { ws_unsupported = true; apu_flush(); return; }
             ws_total += 1;
             let c: i64 = est_cycles(regs_before[1]) + gdma_stall;
             ea_register_changes = (if r[3] != regs_before[3] { 1 } else { 0 })
@@ -392,6 +394,7 @@ fn ws_frame() {
         } else { ws_cycles += 32; spent += 32; }
         ws_line_events();
     }
+    apu_flush();  // the frame's samples and APU state are complete on return
     ws_frame_carry = spent - 40704;
 }
 

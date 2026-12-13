@@ -29,8 +29,33 @@ fn phys(s: u16, off: u16) -> i64 { (((s as i64) << 4) + off) & 0xFFFFF }
 fn rb16(p: i64) -> u16 { (rd8(p)) | ((rd8((p + 1) & 0xFFFFF) as u16) << 8) }
 // Word access through a segment: the second byte wraps at the 64 KB offset
 // boundary (offset 0xFFFF is followed by offset 0x0000), as on real hardware.
-fn seg_rd16(base: i64, off: i64) -> u16 { (rd8((base + off) & 0xFFFFF)) | ((rd8((base + ((off + 1) & 0xFFFF)) & 0xFFFFF) as u16) << 8) }
-fn seg_wr16(base: i64, off: i64, v: u16) { wb8((base + off) & 0xFFFFF, v as! u8); wb8((base + ((off + 1) & 0xFFFF)) & 0xFFFFF, (v >> 8) as! u8); }
+// The fast paths cover a word lying wholly in WRAM or in the linear ROM
+// window (the stack and most data reads); everything else takes the
+// byte-wise bus path, which also handles the offset wrap.
+fn seg_rd16(base: i64, off: i64) -> u16 {
+    let p: i64 = (base + off) & 0xFFFFF;
+    if ws_mode && !boot_enabled && off != 0xFFFF {
+        if p < 0xFFFF && (!model_mono || p + 1 < 0x4000) { return (mem[p]) | ((mem[p + 1] as u16) << 8); }
+        if p >= 0x40000 && p < 0xFFFFF && (p & rom_mask) != rom_mask {
+            let idx: i64 = (linear_base | ((p & 0xFFFFF) & rom_mask)) - rom_bias;
+            if idx >= 0 && idx + 1 < rom.len { return (rom[idx]) | ((rom[idx + 1] as u16) << 8); }
+        }
+    }
+    return (rd8(p)) | ((rd8((base + ((off + 1) & 0xFFFF)) & 0xFFFFF) as u16) << 8);
+}
+fn seg_wr16(base: i64, off: i64, v: u16) {
+    let p: i64 = (base + off) & 0xFFFFF;
+    if ws_mode && off != 0xFFFF && p < 0xFFFF && (!model_mono || p + 1 < 0x4000) && dbg_watch != p && dbg_watch != p + 1 {
+        if apu_pending > 0 {
+            let wave_lo: i64 = (io_ports[SND_WAVE_BASE] as i64) << 6;
+            if p + 1 >= wave_lo && p < wave_lo + 64 { apu_flush(); }
+        }
+        mem[p] = v as! u8;
+        mem[p + 1] = (v >> 8) as! u8;
+        return;
+    }
+    wb8(p, v as! u8); wb8((base + ((off + 1) & 0xFFFF)) & 0xFFFFF, (v >> 8) as! u8);
+}
 // Flat-memory mode (ws_mode off) is the CPU test bus the
 // SingleStepTests harness drives: writes are recorded so a case can
 // restore RAM afterwards; recording is on only while a case executes.
@@ -44,6 +69,10 @@ var recording:      bool      = false;
 
 fn wb8(p: i64, v: u8) {
     if ws_mode {
+        if p < 0x4000 && apu_pending > 0 {
+            let wave_lo: i64 = (io_ports[SND_WAVE_BASE] as i64) << 6;
+            if p >= wave_lo && p < wave_lo + 64 { apu_flush(); }  // waveform RAM feeds the deferred advance
+        }
         if p == dbg_watch { dbg_watch_hits += 1; dbg_watch_last = ((seg[1] as i64) << 16) | dbg_ip; dbg_watch_val = v; }
         if p < 0x10000 { if !model_mono || p < 0x4000 { mem[p] = v; } }  // mono: writes above 16 KB go nowhere
         else if p < 0x20000 { if sram_size > 0 { sram[sram_base | ((p & 0xFFFF) & sram_mask)] = v; } }
@@ -53,7 +82,25 @@ fn wb8(p: i64, v: u8) {
 }
 fn wb16(p: i64, v: u16) { wb8(p, v as! u8); wb8((p + 1) & 0xFFFFF, (v >> 8) as! u8); }
 
-fn fetch8() -> u8 { let v = rd8(phys(seg[1], ip)); ip = ip + 1; v }
+// Instruction fetch: WRAM and the linear ROM window (where code
+// normally lives) read directly; banked windows, SRAM and the boot
+// overlay take the bus path.
+fn fetch8() -> u8 {
+    let p: i64 = phys(seg[1], ip);
+    ip = ip + 1;
+    if ws_mode && !boot_enabled {
+        if p < 0x10000 {
+            if model_mono && p >= 0x4000 { return 0x90; }
+            return mem[p];
+        }
+        if p >= 0x40000 {
+            let idx: i64 = (linear_base | ((p & 0xFFFFF) & rom_mask)) - rom_bias;
+            if idx >= 0 { return rom[idx]; }
+            return 0xFF;
+        }
+    }
+    return rd8(p);
+}
 fn fetch16() -> u16 { let lo = fetch8(); let hi = fetch8(); ((hi as u16) << 8) | lo }
 
 fn get_r8(i: i64) -> u8 {
@@ -140,9 +187,9 @@ fn write_rm(size16: bool, v: i64) {
 
 // ---- Flags ----
 fn parity_even(v: i64) -> bool {
-    var p: i64 = 0; var x: i64 = v;
-    for i in 8 { p += x & 1; x = x >> 1; }
-    p % 2 == 0
+    var x: i64 = v & 0xFF;
+    x = x ^ (x >> 4); x = x ^ (x >> 2); x = x ^ (x >> 1);
+    (x & 1) == 0
 }
 fn alu_op(kind: i64, a: i64, b: i64, bits: i64) -> i64 {
     // kind: 0 ADD, 1 OR, 2 ADC, 3 SBB, 4 AND, 5 SUB, 6 XOR, 7 CMP
