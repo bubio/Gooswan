@@ -30,6 +30,33 @@ fn noise_tick(dc: i64) {
     }
 }
 
+// noise_tick plus the enhanced-audio integral of the LFSR low bit:
+// the sum over dc cycles of the bit as the per-cycle loop would read
+// it after each cycle's noise step. A segment of noise_counter + 1
+// cycles ends with a step, so its first noise_counter cycles read
+// the old bit and its last cycle reads the new one.
+fn noise_tick_integral(dc: i64) -> i64 {
+    var remaining = dc;
+    var total: i64 = 0;
+    while remaining > 0 {
+        if remaining <= noise_counter {
+            total += (lfsr & 1) * remaining;
+            noise_counter -= remaining;
+            return total;
+        }
+        total += (lfsr & 1) * noise_counter;
+        remaining -= noise_counter + 1;
+        noise_counter = 2048 - apu_pitch(3);
+        if ((io_ports[SND_NOISE] as i64) & 8) != 0 {
+            lfsr = 0;
+            io_ports[SND_NOISE] = ((io_ports[SND_NOISE] as i64) & 0xF7) as! u8;
+        }
+        step_lfsr();
+        total += lfsr & 1;
+    }
+    return total;
+}
+
 var ch_period:   i64[4] = [0; 4];
 var ch_idx:      i64[4] = [0; 4];
 var ch_sample:   i64[4] = [0; 4];
@@ -141,12 +168,32 @@ fn apu_tick(dc: i64) {
     sweep_prepaid = 0;
     var remaining = dc;
     while remaining > 0 {
-        // Wave-only operation can advance in bulk, but never past the next
-        // output sample. Feature clocks must retain their per-cycle ordering:
-        // DMA latch, sweep/noise, oscillators, then output (as in Swanium).
-        let features = (ctrl & 0x44) == 0x44 || clock_noise || (!model_mono && ((io_ports[SDMA_CTRL] as i64) & 0x80) != 0);
-        let chunk = if features { 1 } else if aud_enabled { min(remaining, 128 - aud_acc) } else { remaining };
+        // Advance in bulk, but never past the next output sample. The
+        // feature clocks keep their exact results without a per-cycle
+        // loop: noise integrates its LFSR bit in closed form
+        // (noise_tick_integral), and a normal sweep chunk stops before
+        // the sweep tick so channel 3's pitch is constant across it.
+        // What still forces one cycle at a time is anything whose
+        // ordering inside the chunk is observable: the SDMA latch
+        // and the fast-sweep test mode.
+        let sweep_on = (ctrl & 0x44) == 0x44;
+        let fast_sweep = sweep_on && ((io_ports[SND_TEST] as i64) & 0x02) != 0;
+        let sdma_on = !model_mono && ((io_ports[SDMA_CTRL] as i64) & 0x80) != 0;
         let enhanced = aud_enabled && audio_hq;
+        var chunk = if aud_enabled { min(remaining, 128 - aud_acc) } else { remaining };
+        // Voice interpolation accumulates per chunk, so where the old
+        // feature loop ran it cycle by cycle (sweep or noise on), keep
+        // that granularity to leave the enhanced PCM unchanged.
+        if fast_sweep || sdma_on || (enhanced && (ctrl & 0x20) != 0 && (sweep_on || clock_noise)) { chunk = 1; }
+        else if sweep_on {
+            // Stop before the sweep tick (one per 8193 cycles); the
+            // prepaid part already ran through sweep_advance, so it
+            // does not count against the distance to the tick. A
+            // limit of 1 lets the tick land in its own cycle, keeping
+            // the old ordering for that cycle.
+            let limit = max(1, 8192 - sweep_ctr + prepaid);
+            if chunk > limit { chunk = limit; }
+        }
         if enhanced {
             for ch in 4 {
                 if (ctrl & (1 << ch)) != 0 && !(ch == 3 && clock_noise_level_mode(ctrl)) { enh_acc[ch] += apu_chan_integral(ch, chunk); }
@@ -154,7 +201,11 @@ fn apu_tick(dc: i64) {
         }
         sdma_tick(chunk);
         if enhanced { vq_accumulate(chunk); }
-        if clock_noise { noise_tick(chunk); }
+        var noise_integral: i64 = 0;
+        if clock_noise {
+            if enhanced { noise_integral = noise_tick_integral(chunk); }
+            else { noise_tick(chunk); }
+        }
         let paid = min(prepaid, chunk);
         prepaid -= paid;
         if chunk > paid { sweep_advance(chunk - paid); }
@@ -162,7 +213,7 @@ fn apu_tick(dc: i64) {
             if (ctrl & (1 << ch)) != 0 { apu_chan_advance(ch, chunk, ch == 3 && clock_wave_lfsr); }
         }
         if enhanced {
-            if clock_noise_level_mode(ctrl) { enh_acc[3] += apu_chan_level(3, ctrl) * chunk; }
+            if clock_noise_level_mode(ctrl) { enh_acc[3] += noise_integral * 15; }
             enh_cycles += chunk;
         }
         if aud_enabled {

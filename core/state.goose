@@ -298,11 +298,13 @@ fn load_state_bytes(data: const u8[:]) -> bool {
     keys_state = snap[0].keys_state;
     ws_cycles = snap[0].ws_cycles;
     last_line = snap[0].last_line;
+    refresh_next_line();  // derived boundary follows the restored cycle/line
     mapper_2003 = snap[0].mapper_2003;
     bk_ram_hi = snap[0].bk_ram_hi;
     bk_rom0_hi = snap[0].bk_rom0_hi;
     bk_rom1_hi = snap[0].bk_rom1_hi;
     rom_span = snap[0].rom_span;
+    refresh_bank_bases();  // derived window bases follow the restored banks
     gdma_stall = snap[0].gdma_stall;
     sdma_running = snap[0].sdma_running;
     sdma_clock = snap[0].sdma_clock;

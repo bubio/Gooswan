@@ -61,6 +61,7 @@ fn cpu_test() {
         ws_cycles = 250 + crossing;
         last_tick = ws_cycles;
         last_line = 0;
+        refresh_next_line();  // derived boundary cache follows the hand-set cycle/line
         set_hbl_count(0x100);
         io_ports[TIMER_CTRL] = 1;
         cyc_in_exec = true;

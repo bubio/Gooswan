@@ -46,7 +46,7 @@ fn wb8(p: i64, v: u8) {
     if ws_mode {
         if p == dbg_watch { dbg_watch_hits += 1; dbg_watch_last = ((seg[1] as i64) << 16) | dbg_ip; dbg_watch_val = v; }
         if p < 0x10000 { if !model_mono || p < 0x4000 { mem[p] = v; } }  // mono: writes above 16 KB go nowhere
-        else if p < 0x20000 { if sram_size > 0 { sram[((ram_bank() << 16) | (p & 0xFFFF)) % sram_size] = v; } }
+        else if p < 0x20000 { if sram_size > 0 { sram[sram_base | ((p & 0xFFFF) & sram_mask)] = v; } }
         return;  // writes into the ROM windows are ignored
     }
     mem[p] = v; if recording { touched.push(p); }
