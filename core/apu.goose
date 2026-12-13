@@ -265,6 +265,20 @@ fn apu_tick(dc: i64) {
 // the cycle), fast-sweep test mode (one sweep tick per cycle),
 // and enhanced voice interpolation (midpoint-sampled per chunk).
 var apu_pending: i64 = 0;
+// Cached form of the three immediate-advance conditions below, so the
+// per-instruction path is one bool test. Refreshed wherever the inputs
+// can change: port writes to SND_CTRL/SDMA_CTRL/SND_TEST, set_audio,
+// set_audio_hq, boot and state restore. SDMA self-clearing its ENABLE
+// bit inside apu_tick leaves this set until the next such write, which
+// only keeps the (correct) per-instruction advance a little longer.
+var apu_immediate: bool = false;
+
+fn apu_refresh_immediate() {
+    let ctrl: i64 = io_ports[SND_CTRL];
+    apu_immediate = (!model_mono && (io_ports[SDMA_CTRL] & 0x80) != 0)
+        || ((ctrl & 0x44) == 0x44 && (io_ports[SND_TEST] & 0x02) != 0)
+        || (aud_enabled && audio_hq && (ctrl & 0x20) != 0);
+}
 
 fn apu_flush() {
     if apu_pending > 0 {
@@ -275,10 +289,7 @@ fn apu_flush() {
 }
 
 fn apu_defer(dc: i64) {
-    let ctrl: i64 = io_ports[SND_CTRL];
-    if (!model_mono && (io_ports[SDMA_CTRL] & 0x80) != 0)
-        || ((ctrl & 0x44) == 0x44 && (io_ports[SND_TEST] & 0x02) != 0)
-        || (aud_enabled && audio_hq && (ctrl & 0x20) != 0) {
+    if apu_immediate {
         apu_flush();
         apu_tick(dc);
         return;
@@ -320,7 +331,7 @@ var vq_pos:     i64    = 0;
 
 fn enh_reset() { for ch in 4 { enh_acc[ch] = 0; } enh_cycles = 0; vq_acc = 0; }
 fn vq_reset(v: i64) { vq_q0 = v * 256; vq_q1 = v * 256; vq_q2 = v * 256; vq_len = 1; vq_pos = 0; }
-fn set_audio_hq(on: bool) { audio_hq = on; enh_reset(); vq_reset(voice_level); }
+fn set_audio_hq(on: bool) { audio_hq = on; enh_reset(); vq_reset(voice_level); apu_refresh_immediate(); }
 
 // Channel 4 plays the LFSR bit instead of its wave in this mode (see apu_chan_level).
 fn clock_noise_level_mode(ctrl: i64) -> bool { return (ctrl & 0x88) == 0x88 && ((io_ports[SND_NOISE] as i64) & 0x10) != 0; }

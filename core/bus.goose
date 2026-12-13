@@ -224,6 +224,7 @@ fn port_wr(p: i64, v: i64) {
     else if p == BANK_RAM { bk_ram = v; refresh_bank_bases(); }
     else if p == BANK_ROM0 { bk_rom0 = v; refresh_bank_bases(); }
     else if p == BANK_ROM1 { bk_rom1 = v; refresh_bank_bases(); }
+    if p == SND_CTRL || p == SDMA_CTRL || p == SND_TEST { apu_refresh_immediate(); }
 }
 
 fn hbl_count() -> i64 { io_ports[HBLANK_TIMER_COUNTER] | ((io_ports[HBLANK_TIMER_COUNTER + 1] as i64) << 8) }
@@ -356,6 +357,8 @@ fn ws_boot() {
     sweep_prepaid = 0; sdma_running = false; sdma_clock = 0; apu_pending = 0;
     aud_acc = 0; aud_buf = []; enh_reset(); vq_reset(0);
     spr_latch_valid = false; spr_latch_n = 0; spr_next_n = 0;
+    spr_gen += 1; s2_gen += 1;
+    apu_refresh_immediate();
 }
 
 fn ws_frame() {
@@ -392,7 +395,13 @@ fn ws_frame() {
             if trap_inhibit > 0 { trap_inhibit -= 1; }
             else if (flags & F_TF) != 0 { ea_register_changes = 0; do_int(1); ws_cycles += 33; spent += 33; }  // TF single-step trap (entry charge fitted from WSTimingTest's trap case)
         } else { ws_cycles += 32; spent += 32; }
-        ws_line_events();
+        // ws_line_events inlined: owe the APU this instruction's cycles
+        // and process scanline boundaries only when one is due.
+        let dcyc: i64 = ws_cycles - last_tick;
+        last_tick = ws_cycles;
+        if apu_immediate { apu_flush(); apu_tick(dcyc); }
+        else { apu_pending += dcyc; if apu_pending >= 256 { apu_flush(); } }
+        if ws_cycles >= next_line_at || next_line_at - ws_cycles > 256 { ws_scanline_events(ws_cycles); }
     }
     apu_flush();  // the frame's samples and APU state are complete on return
     ws_frame_carry = spent - 40704;

@@ -91,7 +91,7 @@ fn pixel(x: i64, y: i64) -> i64 { fb[y * SCREEN_W + x] }
 // Audio: off by default (headless runs pay nothing). When on, each
 // run_frame appends interleaved stereo i16-range samples at
 // AUDIO_RATE to core::aud_buf; the host drains it with audio_clear().
-fn set_audio(on: bool) { aud_enabled = on; }
+fn set_audio(on: bool) { aud_enabled = on; apu_refresh_immediate(); }
 fn audio_len() -> i64 { aud_buf.len }
 fn audio_sample(i: i64) -> i64 { aud_buf[i] }
 fn audio_clear() { aud_buf = []; }

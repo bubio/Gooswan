@@ -86,17 +86,17 @@ fn wb16(p: i64, v: u16) { wb8(p, v as! u8); wb8((p + 1) & 0xFFFFF, (v >> 8) as! 
 // normally lives) read directly; banked windows, SRAM and the boot
 // overlay take the bus path.
 fn fetch8() -> u8 {
-    let p: i64 = phys(seg[1], ip);
+    let p: i64 = (((seg[1] as i64) << 4) + ip) & 0xFFFFF;
     ip = ip + 1;
     if ws_mode && !boot_enabled {
+        if p >= 0x40000 {
+            let idx: i64 = (linear_base | (p & rom_mask)) - rom_bias;
+            if idx >= 0 { return rom[idx]; }
+            return 0xFF;
+        }
         if p < 0x10000 {
             if model_mono && p >= 0x4000 { return 0x90; }
             return mem[p];
-        }
-        if p >= 0x40000 {
-            let idx: i64 = (linear_base | ((p & 0xFFFFF) & rom_mask)) - rom_bias;
-            if idx >= 0 { return rom[idx]; }
-            return 0xFF;
         }
     }
     return rd8(p);
@@ -124,6 +124,12 @@ var d_regidx:     i64  = 0;
 var d_addr:       i64  = 0;
 var d_segbase:    i64  = 0;
 var d_off:        i64  = 0;
+// EA form tables by rm: first/second base register (second -1 = none),
+// default segment index. rm 6 mod 0 is the direct disp16 form.
+var ea_first:  i64[8] = [3, 3, 5, 5, 6, 7, 5, 3];
+var ea_second: i64[8] = [6, 7, 6, 7, -1, -1, -1, -1];
+var ea_seg:    i64[8] = [3, 3, 2, 2, 3, 3, 2, 3];
+var ea_bit:    i64[8] = [0, 0, 0, 0, 4, 8, 2, 1];  // ea_register_changes bit by rm (one-register forms)
 
 fn decode_modrm() {
     let m = fetch8();
@@ -131,39 +137,25 @@ fn decode_modrm() {
     d_reg = (m >> 3) & 7;
     let rm: i64 = m & 7;
     d_rm = rm; d_mod = mod; d_valid = true;
-    if mod == 3 { d_isreg = true; d_regidx = rm; d_off = 0; d_segbase = 0;
+    if mod == 3 { d_isreg = true; d_ea_kind = 0; d_regidx = rm; d_off = 0; d_segbase = 0;
         if cpu_mz {
             // V30MZ quirk (WSCpuTest): with mod=3 the EA adder still runs,
             // fed with the form's first register and the rm register itself
             // (LEA DX,[BX+AX] = BX+AX; LES with mod=3 reads at that EA).
-            // Form-first registers by rm: BX,BX,BP,BP,SI,DI,BP,BX.
-            var ff: i64 = 3;
-            if rm == 2 || rm == 3 || rm == 6 { ff = 5; }
-            else if rm == 4 { ff = 6; }
-            else if rm == 5 { ff = 7; }
-            else if rm == 7 { ff = 3; }
-            d_off = ((r[ff] as i64) + r[rm]) & 0xFFFF;
-            var msidx: i64 = if rm == 2 || rm == 3 || rm == 6 { 2 } else { 3 };
-            if seg_override >= 0 { msidx = seg_override; }
+            d_off = ((r[ea_first[rm]] as i64) + r[rm]) & 0xFFFF;
+            let msidx: i64 = if seg_override >= 0 { seg_override } else { ea_seg[rm] };
             d_segbase = (seg[msidx] as i64) << 4;
             d_addr = (d_segbase + d_off) & 0xFFFFF;
         }
         return; }
     d_isreg = false;
-    var base: i64 = 0;
-    var sidx: i64 = 3;  // DS by default
-    if rm == 0 { base = (r[3] as i64) + r[6]; }              // bx+si
-    else if rm == 1 { base = (r[3] as i64) + r[7]; }         // bx+di
-    else if rm == 2 { base = (r[5] as i64) + r[6]; sidx = 2; }  // bp+si
-    else if rm == 3 { base = (r[5] as i64) + r[7]; sidx = 2; }  // bp+di
-    else if rm == 4 { base = r[6]; }                           // si
-    else if rm == 5 { base = r[7]; }                           // di
-    else if rm == 6 {
-        if mod == 0 { let ds: i64 = if seg_override >= 0 { seg_override } else { 3 }; d_segbase = (seg[ds] as i64) << 4; d_off = fetch16(); d_addr = (d_segbase + d_off) & 0xFFFFF; return; }  // direct disp16
-        base = r[5]; sidx = 2;                                 // bp
-    }
-    else { base = r[3]; }                                      // bx
-    if seg_override >= 0 { sidx = seg_override; }
+    if rm == 6 && mod == 0 { d_ea_kind = 3; let ds: i64 = if seg_override >= 0 { seg_override } else { 3 }; d_segbase = (seg[ds] as i64) << 4; d_off = fetch16(); d_addr = (d_segbase + d_off) & 0xFFFFF; return; }  // direct disp16
+    d_ea_kind = if rm <= 3 { 1 } else { 2 };
+    d_ea_bit = ea_bit[rm];
+    var base: i64 = r[ea_first[rm]];
+    let second: i64 = ea_second[rm];
+    if second >= 0 { base += r[second]; }
+    let sidx: i64 = if seg_override >= 0 { seg_override } else { ea_seg[rm] };
     var disp: i64 = 0;
     if mod == 1 { let d8 = fetch8(); let d8i: i64 = d8; disp = if d8i > 127 { d8i - 256 } else { d8i }; }
     else if mod == 2 { disp = fetch16(); }
@@ -215,13 +207,10 @@ fn alu_op(kind: i64, a: i64, b: i64, bits: i64) -> i64 {
         if kind == 1 { res = a | b; } else if kind == 4 { res = a & b; } else { res = a ^ b; }
         res = res & mask;
     }
-    var f: i64 = flags & KEEP_NON_ARITH;  // keep non-arithmetic bits
-    if cf_out == 1 { f |= F_CF; }
+    var f: i64 = (flags & KEEP_NON_ARITH) | cf_out | (af << 4) | (of << 11);
     if parity_even(res & 0xFF) { f |= F_PF; }
-    if af == 1 { f |= F_AF; }
     if res == 0 { f |= F_ZF; }
     if (res & sign) != 0 { f |= F_SF; }
-    if of == 1 { f |= F_OF; }
     flags = f as! u16;
     return res;
 }
@@ -230,10 +219,10 @@ fn incdec_flags(a: i64, res: i64, dec: bool, bits: i64) {
     let sign: i64 = if bits == 16 { 0x8000 } else { 0x80 };
     var f: i64 = flags & KEEP_NON_ARITH_CF;  // INC/DEC preserve CF
     if parity_even(res & 0xFF) { f |= F_PF; }
-    if dec { if (a & 0xF) == 0 { f |= F_AF; } } else { if (a & 0xF) == 0xF { f |= F_AF; } }
+    if (a & 0xF) == (if dec { 0 } else { 0xF }) { f |= F_AF; }
     if res == 0 { f |= F_ZF; }
     if (res & sign) != 0 { f |= F_SF; }
-    if dec { if a == sign { f |= F_OF; } } else { if res == sign { f |= F_OF; } }
+    if (if dec { a } else { res }) == sign { f |= F_OF; }
     flags = f as! u16;
 }
 fn do_incdec(v: i64, dec: bool, bits: i64) -> i64 {
