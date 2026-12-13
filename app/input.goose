@@ -22,7 +22,7 @@ fn front_shortcut_modifier() -> bool {
 }
 fn front_keys() -> i64 {
     // Mouse hover over the chrome does not capture keyboard/gamepad input.
-    if !gfx::focused() || front_dialog || front_settings || front_about || front_recent || front_menu_open || ui::wants_keyboard(front_ui) { return 0; }
+    if !gfx::focused() || front_dialog || front_settings || front_about || front_recent || front_states || front_menu_open || ui::wants_keyboard(front_ui) { return 0; }
     if front_shortcut_modifier() { return 0; }
     var keys: i64 = 0;
     for i in 11 {
@@ -54,6 +54,7 @@ fn front_shortcuts() {
         if front_settings { front_close_settings(); }
         else if front_about { front_about = false; }
         else if front_recent { front_recent = false; }
+        else if front_states { front_states = false; }
         else if link_dialog { link_dialog = false; }
         else if hostwindow_is_fullscreen() { front_toggle_fullscreen(); }
     }
@@ -64,11 +65,11 @@ fn front_shortcuts() {
     if gfx::key_pressed("O") { front_pick_rom(); }
     if gfx::key_pressed("Q") { front_running = false; }
     if gfx::key_pressed(",") && front_chrome_visible() { front_open_settings(); }
-    if front_settings || front_about || front_recent { return; }
+    if front_settings || front_about || front_recent || front_states { return; }
     if gfx::key_pressed("P") && front_loaded { front_toggle_pause(); }
     if gfx::key_pressed("R") { front_reset(); }
-    if gfx::key_pressed("S") { front_save_state(); }
-    if gfx::key_pressed("L") { front_load_state(); }
+    if gfx::key_pressed("S") && front_path.len > 0 && !link_active() { front_open_states(true); }
+    if gfx::key_pressed("L") && front_path.len > 0 && !link_active() { front_open_states(false); }
     for n in 1..5 { if gfx::key_pressed(str(n)) { front_set_scale(n); } }
     if gfx::key_pressed("Up") { front_set_rotation(0); }
     if gfx::key_pressed("Left") { front_set_rotation(2); }

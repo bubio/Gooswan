@@ -99,23 +99,33 @@ fn front_boot_bios(open_settings: bool) {
     gfx::set_title(if open_settings { "Gooswan - BIOS Settings" } else { "Gooswan - BIOS" });
     front_resync();
 }
-fn front_state_path() -> u8[>..] {
+// Ten save-state slots per ROM. Slot 1 keeps the original file name
+// (<hash>.state) so states written before slots existed stay readable;
+// slots 2-10 are <hash>.<slot>.state beside it under states/.
+let FRONT_STATE_SLOTS: i64 = 10;
+fn front_state_path(slot: i64 = 1) -> u8[>..] {
     // Full-path identity prevents same-name ROMs in different folders colliding.
-    return config_path(str("states/", hash(front_path[..]), ".state"));
+    if slot <= 1 { return config_path(str("states/", hash(front_path[..]), ".state")); }
+    return config_path(str("states/", hash(front_path[..]), ".", slot, ".state"));
 }
-fn front_save_state() {
+fn front_state_exists(slot: i64) -> bool {
+    return front_path.len > 0 && file_exists(front_state_path(slot));
+}
+fn front_save_state(slot: i64 = 1) {
     if link_active() { front_notify("Leave the room before saving a state"); return; }
     if !front_loaded || front_path.len == 0 { front_notify("Open a cartridge ROM first"); return; }
-    if !app_mkdirs(config_path("states")) || !write_file_atomic(front_state_path(), core::save_state_bytes()) {
+    if slot < 1 || slot > FRONT_STATE_SLOTS { front_notify("Invalid save state slot"); return; }
+    if !app_mkdirs(config_path("states")) || !write_file_atomic(front_state_path(slot), core::save_state_bytes()) {
         front_notify("Could not write save state"); return;
     }
-    front_notify("State saved");
+    front_notify(str("State saved to slot ", slot));
 }
-fn front_load_state() {
+fn front_load_state(slot: i64 = 1) {
     if link_active() { front_notify("Leave the room before loading a state"); return; }
     if !front_loaded || front_path.len == 0 { front_notify("Open a cartridge ROM first"); return; }
+    if slot < 1 || slot > FRONT_STATE_SLOTS { front_notify("Invalid save state slot"); return; }
     var data: u8[>..] = [];
-    if !read_file(front_state_path(), data) { front_notify("No readable save state for this ROM"); return; }
+    if !read_file(front_state_path(slot), data) { front_notify(str("No readable save state in slot ", slot)); return; }
     if !core::load_state_bytes(data) { front_notify("Invalid, damaged or incompatible save state"); return; }
-    front_fault = false; front_bios_start = 0; front_resync(); front_notify("State loaded");
+    front_fault = false; front_bios_start = 0; front_resync(); front_notify(str("State loaded from slot ", slot));
 }

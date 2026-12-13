@@ -111,7 +111,7 @@ fn link_flush() {
 }
 
 fn link_open_dialog() {
-    front_settings = false; front_capture = -1; front_about = false; front_recent = false;
+    front_settings = false; front_capture = -1; front_about = false; front_recent = false; front_states = false;
     link_dialog = true; link_reopen = true;
     if link_stage == LinkStage.Idle {
         link_refresh_account();
