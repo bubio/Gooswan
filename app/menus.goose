@@ -18,6 +18,7 @@ var front_recent_reopen:   bool = false;
 var front_states:          bool = false;
 var front_states_reopen:   bool = false;
 var front_states_saving:   bool = true;
+var front_states_paused:   bool = false;
 var front_pre_mute:        i64  = 100;
 
 // Measure the same rows that are drawn, in logical pixels using the active font.
@@ -159,19 +160,28 @@ fn front_prepare_dialog(name: const u8[:], bounds: ui::Rect, reopen: bool) {
     if reopen { ui::window_set_bounds(front_ui, name, bounds); ui::window_set_focus(front_ui, name); }
 }
 fn front_open_about() {
-    front_settings = false; front_capture = -1; front_recent = false; front_states = false; link_dialog = false;
+    front_settings = false; front_capture = -1; front_recent = false; front_close_states(true); link_dialog = false;
     front_about = true; front_about_reopen = true;
 }
 fn front_open_recent() {
-    front_settings = false; front_capture = -1; front_about = false; front_states = false; link_dialog = false;
+    front_settings = false; front_capture = -1; front_about = false; front_close_states(true); link_dialog = false;
     front_recent = true; front_recent_reopen = true;
 }
 fn front_open_states(saving: bool) {
     front_settings = false; front_capture = -1; front_about = false; front_recent = false; link_dialog = false;
     front_states = true; front_states_reopen = true; front_states_saving = saving;
-    // Opening the picker pauses exactly like the user's own Pause: Resume
-    // while it is open takes effect, and closing it never resumes.
-    if front_loaded && !link_in_room() && !front_paused { front_paused = true; front_resync(); }
+    // Opening the picker pauses like the user's own Pause, remembering
+    // whether it did so: saving, loading or closing the picker yourself
+    // then resumes, unless emulation was already paused beforehand.
+    front_states_paused = front_loaded && !link_in_room() && !front_paused;
+    if front_states_paused { front_paused = true; front_resync(); }
+}
+fn front_close_states(resume: bool) {
+    // Only the picker's own pause is undone, and only on a user close:
+    // shrinking below x2 closes it without resuming.
+    if resume && front_states && front_states_paused && front_paused { front_paused = false; front_resync(); }
+    front_states = false;
+    front_states_paused = false;
 }
 fn front_draw_ui() {
     let c = front_ui;
@@ -509,7 +519,7 @@ fn front_draw_states(ww: f32, hh: f32) {
                 let bounds = ui::widget_bounds(c);
                 if ui::button_label(c, "") && (front_states_saving || exists) {
                     front_action = if front_states_saving { FrontAction.SaveStateSlot { value: slot } } else { FrontAction.LoadStateSlot { value: slot } };
-                    front_states = false;
+                    front_close_states(true);
                 }
                 let line_height = ui::info(ui::font(c)).height;
                 let top = bounds.y + max((bounds.h - 2.0 * line_height) / 2.0, 0.0);
@@ -526,9 +536,9 @@ fn front_draw_states(ww: f32, hh: f32) {
             ui::group_end(c);
         }
         ui::layout_row_dynamic(c, 26.0, 1);
-        if ui::button_label(c, "Close") { front_states = false; }
+        if ui::button_label(c, "Close") { front_close_states(true); }
     }
-    ui::end(c); if ui::window_is_hidden(c, title) { front_states = false; }
+    ui::end(c); if ui::window_is_hidden(c, title) { front_close_states(true); }
 }
 fn front_version() -> const u8[:] {
     let v = embed_file("../VERSION"); var n = v.len;

@@ -44,7 +44,7 @@ fn front_toggle_fullscreen() {
 fn front_open_settings() {
     link_dialog = false;
     front_settings = true; front_capture = -1;
-    front_about = false; front_recent = false; front_states = false; front_settings_reopen = true;
+    front_about = false; front_recent = false; front_close_states(true); front_settings_reopen = true;
 }
 fn front_close_settings() {
     front_settings = false; front_capture = -1;
