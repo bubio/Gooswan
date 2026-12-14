@@ -169,17 +169,26 @@ fn frontend_bios_eeprom_test() {
     frontend_check("slot 2 restores its own state", frontend_internal_is(0x88));
     front_load_state(3);
     frontend_check("empty slot load leaves machine intact", frontend_internal_is(0x88) && !front_state_exists(3));
-    // Opening the slot picker pauses like the user's own Pause; Resume
-    // while it is open takes effect, and closing it never resumes.
+    // Opening the slot picker pauses like the user's own Pause; saving,
+    // loading or closing it yourself resumes, unless emulation was
+    // already paused before it opened.
     front_paused = false;
     let frames_before_picker = front_frames;
     front_open_states(true);
     frontend_check("slot picker pauses emulation", front_states && front_paused && front_run_frames(0) == 0 && front_frames == frames_before_picker);
+    front_close_states(true);
+    frontend_check("closing slot picker resumes", !front_states && !front_paused);
+    front_paused = true;
+    front_open_states(true);
+    front_close_states(true);
+    frontend_check("closing slot picker keeps earlier pause", !front_states && front_paused);
+    front_paused = false;
+    front_open_states(true);
     front_toggle_pause();
     frontend_check("resume works while slot picker is open", front_states && !front_paused);
     front_toggle_pause();
-    front_states = false;
-    frontend_check("closing slot picker does not resume", front_paused);
+    front_close_states(true);
+    frontend_check("pausing again in slot picker is kept on close", !front_states && front_paused);
     // Below x2 the dialogs close like Settings, without resuming.
     front_settings = true;
     front_close_undersized_dialogs(false);
@@ -189,6 +198,7 @@ fn frontend_bios_eeprom_test() {
     frontend_check("about stays open at x2 or larger", front_about);
     front_close_undersized_dialogs(false);
     frontend_check("about closes below x2", !front_about);
+    front_paused = false;
     front_open_states(false);
     front_close_undersized_dialogs(false);
     frontend_check("slot picker closes below x2 without resuming", !front_states && front_paused);

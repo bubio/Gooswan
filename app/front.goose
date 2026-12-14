@@ -32,6 +32,9 @@ fn front_resync() {
 fn front_toggle_pause() {
     if link_in_room() { front_notify("Leave the room before pausing"); return; }
     front_paused = !front_paused;
+    // Toggling Pause/Resume while the slot picker is open is the user's
+    // own choice, so closing the picker must not undo it either way.
+    if front_states { front_states_paused = false; }
     front_resync();
 }
 

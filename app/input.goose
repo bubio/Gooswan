@@ -31,12 +31,12 @@ fn front_keys() -> i64 {
     return front_rotate_pads(keys, if settings.rotate_input { settings.rotation } else { 0 });
 }
 // Dialogs need the menu bar's room: below x2 they close, Settings first
-// among them. Closing never resumes emulation; pause is the user's state.
+// among them. This automatic close never resumes emulation.
 fn front_close_undersized_dialogs(chrome_visible: bool) {
     if chrome_visible { return; }
     if front_settings { front_close_settings(); }
     front_about = false;
-    front_states = false;
+    front_close_states(false);
 }
 fn front_shortcuts() {
     if front_capture >= 0 {
@@ -62,7 +62,7 @@ fn front_shortcuts() {
         if front_settings { front_close_settings(); }
         else if front_about { front_about = false; }
         else if front_recent { front_recent = false; }
-        else if front_states { front_states = false; }
+        else if front_states { front_close_states(true); }
         else if link_dialog { link_dialog = false; }
         else if hostwindow_is_fullscreen() { front_toggle_fullscreen(); }
     }
