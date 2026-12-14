@@ -169,6 +169,9 @@ fn front_open_recent() {
 fn front_open_states(saving: bool) {
     front_settings = false; front_capture = -1; front_about = false; front_recent = false; link_dialog = false;
     front_states = true; front_states_reopen = true; front_states_saving = saving;
+    // Opening the picker pauses exactly like the user's own Pause: Resume
+    // while it is open takes effect, and closing it never resumes.
+    if front_loaded && !link_in_room() && !front_paused { front_paused = true; front_resync(); }
 }
 fn front_draw_ui() {
     let c = front_ui;

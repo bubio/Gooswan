@@ -30,6 +30,14 @@ fn front_keys() -> i64 {
     }
     return front_rotate_pads(keys, if settings.rotate_input { settings.rotation } else { 0 });
 }
+// Dialogs need the menu bar's room: below x2 they close, Settings first
+// among them. Closing never resumes emulation; pause is the user's state.
+fn front_close_undersized_dialogs(chrome_visible: bool) {
+    if chrome_visible { return; }
+    if front_settings { front_close_settings(); }
+    front_about = false;
+    front_states = false;
+}
 fn front_shortcuts() {
     if front_capture >= 0 {
         if front_capture_pad {
@@ -59,17 +67,21 @@ fn front_shortcuts() {
         else if hostwindow_is_fullscreen() { front_toggle_fullscreen(); }
     }
     if gfx::key_pressed("F11") { front_toggle_fullscreen(); }
-    // Settings is unusable without the menu bar: close it if the window shrinks below x2.
-    if front_settings && !front_chrome_visible() { front_close_settings(); }
+    // Settings, About and the slot picker are unusable without the menu
+    // bar: close them if the window shrinks below x2.
+    front_close_undersized_dialogs(front_chrome_visible());
     if !front_shortcut_modifier() { return; }
     if gfx::key_pressed("O") { front_pick_rom(); }
     if gfx::key_pressed("Q") { front_running = false; }
     if gfx::key_pressed(",") && front_chrome_visible() { front_open_settings(); }
-    if front_settings || front_about || front_recent || front_states { return; }
+    if front_settings || front_about || front_recent { return; }
+    // Pause/Resume stays live while the slot picker is open: resuming
+    // there is the user's choice, like any other Resume.
     if gfx::key_pressed("P") && front_loaded { front_toggle_pause(); }
+    if front_states { return; }
     if gfx::key_pressed("R") { front_reset(); }
-    if gfx::key_pressed("S") && front_path.len > 0 && !link_active() { front_open_states(true); }
-    if gfx::key_pressed("L") && front_path.len > 0 && !link_active() { front_open_states(false); }
+    if gfx::key_pressed("S") && front_path.len > 0 && !link_active() && front_chrome_visible() { front_open_states(true); }
+    if gfx::key_pressed("L") && front_path.len > 0 && !link_active() && front_chrome_visible() { front_open_states(false); }
     for n in 1..5 { if gfx::key_pressed(str(n)) { front_set_scale(n); } }
     if gfx::key_pressed("Up") { front_set_rotation(0); }
     if gfx::key_pressed("Left") { front_set_rotation(2); }
