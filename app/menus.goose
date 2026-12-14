@@ -403,7 +403,7 @@ fn front_pad_label(button: i64) -> u8[>..] {
 }
 fn front_audio_settings() {
     let c = front_ui;
-    let video_note: const u8[:] = "Smooth softens photographic gradients while keeping letter shapes intact.";
+    let video_note: const u8[:] = "Smooth keeps letters and edges crisp, visibly sharper than Bilinear.";
     if front_box("VideoFilter", "Video", 132.0 + front_note_height(video_note, front_set_w - 70.0)) {
         ui::layout_row_dynamic(c, 22.0, 1);
         let filters: const u8[:][3] = ["Nearest", "Bilinear", "Smooth"];

@@ -13,17 +13,18 @@ let front_fs = embed_shader("frag", """
     layout(location = 0) out vec4 o;
     void main() { o = texture(tex, v_uv); }
     """);
-// Smooth: Mitchell-Netravali interpolation (B = C = 1/3), a 4x4 tap
-// cubic that softens photographic gradients without reshaping letters
-// the way pixel-art scalers do. Runs entirely on the GPU.
+// Smooth: Catmull-Rom interpolation (Mitchell-Netravali family,
+// B = 0, C = 1/2), a 4x4 tap cubic that keeps letters and edges crisp
+// without reshaping them the way pixel-art scalers do, and is visibly
+// sharper than bilinear. Runs entirely on the GPU.
 let front_fs_smooth = embed_shader("frag", """
     layout(set = 2, binding = 0) uniform sampler2D tex;
     layout(location = 0) in vec2 v_uv;
     layout(location = 0) out vec4 o;
-    float mitchell(float x) {
+    float catmull_rom(float x) {
         float a = abs(x);
-        if (a < 1.0) { return (7.0 * a * a * a - 12.0 * a * a + 16.0 / 3.0) / 6.0; }
-        if (a < 2.0) { return (-7.0 / 3.0 * a * a * a + 12.0 * a * a - 20.0 * a + 32.0 / 3.0) / 6.0; }
+        if (a < 1.0) { return 1.5 * a * a * a - 2.5 * a * a + 1.0; }
+        if (a < 2.0) { return -0.5 * a * a * a + 2.5 * a * a - 4.0 * a + 2.0; }
         return 0.0;
     }
     void main() {
@@ -34,9 +35,9 @@ let front_fs_smooth = embed_shader("frag", """
         vec4 sum = vec4(0.0);
         float wsum = 0.0;
         for (int j = -1; j <= 2; j++) {
-            float wy = mitchell(float(j) - f.y);
+            float wy = catmull_rom(float(j) - f.y);
             for (int i = -1; i <= 2; i++) {
-                float w = mitchell(float(i) - f.x) * wy;
+                float w = catmull_rom(float(i) - f.x) * wy;
                 ivec2 c = clamp(base + ivec2(i, j), ivec2(0), size - 1);
                 sum += texelFetch(tex, c, 0) * w;
                 wsum += w;
