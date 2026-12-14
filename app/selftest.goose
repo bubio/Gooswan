@@ -157,6 +157,9 @@ fn frontend_bios_eeprom_test() {
     frontend_set_internal(0x88);
     front_save_state(2);
     frontend_check("slot 2 saved separately", front_state_exists(2));
+    let slot_date = front_state_date(2);
+    frontend_check("slot date is formatted", slot_date.len == 16 && slot_date[4] == '-' && slot_date[7] == '-' && slot_date[10] == ' ' && slot_date[13] == ':');
+    frontend_check("empty slot has no date", front_state_date(3).len == 0);
     frontend_set_internal(0x99);
     front_load_state(1);
     frontend_check("slot 1 restores its own state", frontend_internal_is(0x77));

@@ -486,16 +486,30 @@ fn front_draw_states(ww: f32, hh: f32) {
     if ui::begin(c, title, ui::rect((ww - w) / 2.0, (hh - h) / 2.0, w, h), front_content_window_flags(ui::WINDOW_BORDER | ui::WINDOW_TITLE | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR)) {
         ui::layout_row_dynamic(c, max(h - 82.0, 40.0), 1);
         if ui::group_begin(c, "StateSlots", 0) {
-            ui::layout_row_dynamic(c, 26.0, 1);
+            // Two lines per slot (name, then save date) in a taller cell,
+            // so the dialog keeps its width.
+            ui::layout_row_dynamic(c, 40.0, 1);
             for slot in 1..FRONT_STATE_SLOTS + 1 {
                 let exists = front_state_exists(slot);
-                let label = str("Slot ", slot, if exists { "" } else { " (empty)" });
-                if !front_states_saving && !exists { ui::widget_disable_begin(c); }
-                if ui::button_label(c, label) && (front_states_saving || exists) {
+                let date = front_state_date(slot);
+                let disabled = !front_states_saving && !exists;
+                if disabled { ui::widget_disable_begin(c); }
+                let bounds = ui::widget_bounds(c);
+                if ui::button_label(c, "") && (front_states_saving || exists) {
                     front_action = if front_states_saving { FrontAction.SaveStateSlot { value: slot } } else { FrontAction.LoadStateSlot { value: slot } };
                     front_states = false;
                 }
-                if !front_states_saving && !exists { ui::widget_disable_end(c); }
+                let line_height = ui::info(ui::font(c)).height;
+                let top = bounds.y + max((bounds.h - 2.0 * line_height) / 2.0, 0.0);
+                let name = str("Slot ", slot);
+                let name_width = ui::text_width(ui::font(c), name);
+                ui::draw_text(c, ui::rect(bounds.x + (bounds.w - name_width) / 2.0, top, name_width, line_height), name, ui::font(c), UI_CLEAR, if disabled { UI_MUTED } else { UI_TEXT });
+                let detail: u8[>..] = if exists && date.len > 0 { copy(date) } else if exists { [] } else { str("(empty)") };
+                if detail.len > 0 {
+                    let detail_width = ui::text_width(ui::font(c), detail);
+                    ui::draw_text(c, ui::rect(bounds.x + (bounds.w - detail_width) / 2.0, top + line_height, detail_width, line_height), detail, ui::font(c), UI_CLEAR, UI_MUTED);
+                }
+                if disabled { ui::widget_disable_end(c); }
             }
             ui::group_end(c);
         }

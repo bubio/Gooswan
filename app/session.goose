@@ -8,6 +8,7 @@ var front_path:               u8[>..] = [];
 var front_label:              u8[>..] = [];
 
 extern fn host_absolute_path(path: const u8[:], out: u8[:]) -> i64;
+extern fn host_file_mtime(path: const u8[:], out: u8[:]) -> i64;
 
 fn front_basename(path: const u8[:]) -> const u8[:] {
     var start: i64 = 0;
@@ -110,6 +111,15 @@ fn front_state_path(slot: i64 = 1) -> u8[>..] {
 }
 fn front_state_exists(slot: i64) -> bool {
     return front_path.len > 0 && file_exists(front_state_path(slot));
+}
+// "YYYY-MM-DD HH:MM" in local time, or empty when the slot has no file
+// or its modification time cannot be read.
+fn front_state_date(slot: i64) -> u8[>..] {
+    if front_path.len == 0 { return []; }
+    var buffer: u8[32] = [0; 32];
+    let length = host_file_mtime(front_state_path(slot), buffer[..]);
+    if length <= 0 || length >= 32 { return []; }
+    return str(buffer[..length]);
 }
 fn front_save_state(slot: i64 = 1) {
     if link_active() { front_notify("Leave the room before saving a state"); return; }
