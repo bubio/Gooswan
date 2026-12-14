@@ -32,7 +32,7 @@ struct Settings {
     volume:         i64         = 100,
     fullscreen:     bool        = false,
     rotation:       i64         = 0,
-    linear:         bool        = false,
+    filter:         i64         = 0,
     enhanced_audio: bool        = true,
     theme:          i64         = 2,
     accent:         i64         = 0,
@@ -74,7 +74,8 @@ fn settings_parse(source: const u8[:]) -> bool {
     settings.volume = clamp(hostconfig_int("", "volume", settings.volume), 0, 100);
     settings.fullscreen = hostconfig_bool("", "fullscreen", settings.fullscreen);
     settings.rotation = clamp(hostconfig_int("", "rotation", settings.rotation), 0, 2);
-    settings.linear = hostconfig_bool("", "bilinear", settings.linear);
+    let bilinear = hostconfig_bool("", "bilinear", false);
+    settings.filter = clamp(hostconfig_int("", "filter", if bilinear { 1 } else { 0 }), 0, 2);
     settings.enhanced_audio = hostconfig_bool("", "enhanced_audio", settings.enhanced_audio);
     settings.theme = clamp(hostconfig_int("", "theme", settings.theme), 0, 2);
     settings.accent = clamp(hostconfig_int("", "accent", settings.accent), 0, 4);
@@ -98,10 +99,10 @@ fn settings_parse(source: const u8[:]) -> bool {
     return true;
 }
 fn settings_encode() -> u8[>..] {
-    var out = str("# Gooswan settings. BIOS: 0=direct, 1=WS, 2=WSC, 3=Crystal. Theme: 0=system, 1=light, 2=dark. Accent: 0=blue, 1=yellow, 2=red, 3=indigo, 4=pink.\n",
+    var out = str("# Gooswan settings. Filter: 0=nearest, 1=bilinear, 2=smooth. BIOS: 0=direct, 1=WS, 2=WSC, 3=Crystal. Theme: 0=system, 1=light, 2=dark. Accent: 0=blue, 1=yellow, 2=red, 3=indigo, 4=pink.\n",
         "scale = ", settings.scale, "\nvolume = ", settings.volume,
         "\nfullscreen = ", settings.fullscreen, "\nrotation = ", settings.rotation,
-        "\nbilinear = ", settings.linear, "\nenhanced_audio = ", settings.enhanced_audio, "\ntheme = ", settings.theme, "\naccent = ", settings.accent, "\nrotate_input_with_screen = ", settings.rotate_input,
+        "\nfilter = ", settings.filter, "\nbilinear = ", settings.filter == 1, "\nenhanced_audio = ", settings.enhanced_audio, "\ntheme = ", settings.theme, "\naccent = ", settings.accent, "\nrotate_input_with_screen = ", settings.rotate_input,
         "\nbios = ", settings.bios, "\nrecent_files = [");
     for i in settings.recent_count {
         if i > 0 { out.append(", "); }
