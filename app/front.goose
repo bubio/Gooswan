@@ -47,7 +47,7 @@ fn front_audio_pump() {
 }
 
 fn front_run_frames(max_frames: i64) -> i64 {
-    if front_paused || front_fault || front_dialog || !front_loaded {
+    if front_paused || front_fault || front_dialog || front_states || !front_loaded {
         front_resync();
         return 0;
     }

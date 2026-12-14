@@ -167,6 +167,11 @@ fn frontend_bios_eeprom_test() {
     frontend_check("slot 2 restores its own state", frontend_internal_is(0x88));
     front_load_state(3);
     frontend_check("empty slot load leaves machine intact", frontend_internal_is(0x88) && !front_state_exists(3));
+    // The slot picker holds emulation still while it is open.
+    let frames_before_picker = front_frames;
+    front_open_states(true);
+    frontend_check("slot picker pauses emulation", front_states && front_run_frames(0) == 0 && front_frames == frames_before_picker);
+    front_states = false;
     for slot in 1..3 { delete_file(front_state_path(slot)); }
     delete_dir(config_path("states"));
     // Restore the BIOS-3 cartridge session the fixtures below expect.
