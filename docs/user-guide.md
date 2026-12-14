@@ -70,16 +70,18 @@ Use **Leave or cancel** to disconnect. Resetting or opening a recent game leaves
 
 ## Save data
 
-Keep ROMs in a writable folder. Cartridge and console data are written on ROM or BIOS switches, reset and normal exit. A crash or forced quit can lose changes made since the last write.
+Cartridge and console data are written on ROM or BIOS switches, reset and normal exit. A crash or forced quit can lose changes made since the last write. Save data lives in the configuration directory (below), keyed by the ROM's full-path hash, so ROM folders stay clean and same-name ROMs in different folders do not collide.
 
-| File next to the ROM | Contents |
+| File in `saves/` | Contents |
 | --- | --- |
-| `<rom>.sav` | Cartridge SRAM |
-| `<rom>.eep` | Cartridge EEPROM |
-| `<rom>.iep` | Internal console EEPROM for direct boot, also written as a compatibility copy in BIOS mode |
-| `<rom>.rtc` | Clock registers for cartridges with an RTC |
+| `<hash>.sav` | Cartridge SRAM |
+| `<hash>.eep` | Cartridge EEPROM |
+| `<hash>.iep` | Internal console EEPROM for direct boot, also written as a compatibility copy in BIOS mode |
+| `<hash>.rtc` | Clock registers for cartridges with an RTC |
 
-Save states use one slot per ROM path under `states/` in the configuration directory. A state contains CPU, RAM, peripherals, timing, framebuffer and BIOS overlay data, with checks for version, ROM identity and integrity. The current format is version 2. Version 1 and Swanium states are incompatible. Ordinary cartridge saves remain compatible.
+Files written next to the ROM by older versions (`<rom>.sav` and friends) are still read when `saves/` has none yet; the next write goes to `saves/` and the old file is left untouched.
+
+Save states use ten slots per ROM path under `states/` in the configuration directory (**File > Save State...** / **Load State...**, or Ctrl+S / Ctrl+L, then pick a slot; each slot shows its save date and time; opening the picker pauses emulation like **Pause** does, **Resume** while it is open takes effect, and closing it does not resume). Slot 1 keeps the original `<hash>.state` name; slots 2-10 are `<hash>.<slot>.state`. A state contains CPU, RAM, peripherals, timing, framebuffer and BIOS overlay data, with checks for version, ROM identity and integrity. The current format is version 2. Version 1 and Swanium states are incompatible. Ordinary cartridge saves remain compatible.
 
 ## Settings and BIOS
 
@@ -115,4 +117,4 @@ B = 0 # SDL South; -1 means unbound
 
 Place user-supplied BIOS images in the configuration directory's `bios/` folder as `ws_irom.bin`, `wsc_irom.bin`, or `wc_irom.bin`. **Settings > ROM** selects the BIOS used on the next load or reset. A missing BIOS falls back to direct cartridge boot with a message. **Emu > BIOS Settings** boots the selected BIOS without a cartridge and briefly holds Start to open its setup screen. **Reset** while running without a cartridge boots the BIOS normally, without holding Start.
 
-BIOS-mode internal EEPROM is saved atomically beside the BIOS as `bios/ws_irom.iep`, `bios/wsc_irom.iep`, or `bios/wc_irom.iep`. Personal data such as the name and birthday survives BIOS-only resets, ROM changes and application restarts. Each BIOS has its own console data, shared with cartridge sessions booted through that BIOS. Existing ROM-local `.iep` files are imported when the console save is absent and continue to be written for compatibility. Direct boot continues to use the ROM-local file. Unreadable or damaged console EEPROM files stop the requested boot without replacing the current machine.
+BIOS-mode internal EEPROM is saved atomically beside the BIOS as `bios/ws_irom.iep`, `bios/wsc_irom.iep`, or `bios/wc_irom.iep`. Personal data such as the name and birthday survives BIOS-only resets, ROM changes and application restarts. Each BIOS has its own console data, shared with cartridge sessions booted through that BIOS. Existing ROM-local `.iep` files are imported when the console save is absent. Direct boot uses the per-ROM copy under `saves/` (importing a ROM-local file once, as above). Unreadable or damaged console EEPROM files stop the requested boot without replacing the current machine.

@@ -15,6 +15,9 @@ var front_settings_reopen: bool = false;
 var front_about_reopen:    bool = false;
 var front_recent:          bool = false;
 var front_recent_reopen:   bool = false;
+var front_states:          bool = false;
+var front_states_reopen:   bool = false;
+var front_states_saving:   bool = true;
 var front_pre_mute:        i64  = 100;
 
 // Measure the same rows that are drawn, in logical pixels using the active font.
@@ -22,6 +25,7 @@ enum FrontAction {
     None, PickRom, LoadRom, ClearHistory, SaveState, LoadState, OpenSettings,
     OpenAbout, OpenLink, Quit, TogglePause, Reset, StartBios, ToggleFullscreen,
     OpenBiosDirectory, CloseSettings, OpenRecent,
+    SaveStateSlot { value: i64 }, LoadStateSlot { value: i64 },
     Scale { value: i64 }, Rotate { value: i64 }, Filter { linear: bool },
 }
 var front_action = FrontAction.None;
@@ -155,12 +159,19 @@ fn front_prepare_dialog(name: const u8[:], bounds: ui::Rect, reopen: bool) {
     if reopen { ui::window_set_bounds(front_ui, name, bounds); ui::window_set_focus(front_ui, name); }
 }
 fn front_open_about() {
-    front_settings = false; front_capture = -1; front_recent = false; link_dialog = false;
+    front_settings = false; front_capture = -1; front_recent = false; front_states = false; link_dialog = false;
     front_about = true; front_about_reopen = true;
 }
 fn front_open_recent() {
-    front_settings = false; front_capture = -1; front_about = false; link_dialog = false;
+    front_settings = false; front_capture = -1; front_about = false; front_states = false; link_dialog = false;
     front_recent = true; front_recent_reopen = true;
+}
+fn front_open_states(saving: bool) {
+    front_settings = false; front_capture = -1; front_about = false; front_recent = false; link_dialog = false;
+    front_states = true; front_states_reopen = true; front_states_saving = saving;
+    // Opening the picker pauses exactly like the user's own Pause: Resume
+    // while it is open takes effect, and closing it never resumes.
+    if front_loaded && !link_in_room() && !front_paused { front_paused = true; front_resync(); }
 }
 fn front_draw_ui() {
     let c = front_ui;
@@ -179,8 +190,8 @@ fn front_draw_ui() {
                 FrontMenuItem { "Open ROM...", "Ctrl+O", FrontAction.PickRom, !front_dialog && !link_in_room() },
                 FrontMenuItem { "Open Recent...", "", FrontAction.OpenRecent, settings.recent_count > 0 },
                 FrontMenuItem { "", "", FrontAction.None, false },
-                FrontMenuItem { "Save State", "Ctrl+S", FrontAction.SaveState, front_path.len > 0 && !link_active() },
-                FrontMenuItem { "Load State", "Ctrl+L", FrontAction.LoadState, front_path.len > 0 && !link_active() },
+                FrontMenuItem { "Save State...", "Ctrl+S", FrontAction.SaveState, front_path.len > 0 && !link_active() },
+                FrontMenuItem { "Load State...", "Ctrl+L", FrontAction.LoadState, front_path.len > 0 && !link_active() },
                 FrontMenuItem { "", "", FrontAction.None, false },
                 FrontMenuItem { "Settings...", "Ctrl+,", FrontAction.OpenSettings, true },
                 FrontMenuItem { "About Gooswan...", "", FrontAction.OpenAbout, true },
@@ -225,9 +236,10 @@ fn front_draw_ui() {
         front_draw_status(ww, hh);
     }
     ui::set_style(c, saved);
-    if !front_loaded && !front_settings && !front_about && !front_recent && !link_dialog { front_draw_welcome(ww, hh); }
+    if !front_loaded && !front_settings && !front_about && !front_recent && !front_states && !link_dialog { front_draw_welcome(ww, hh); }
     if front_settings { front_draw_settings(ww, hh); }
     if front_recent { front_draw_recent(ww, hh); }
+    if front_states { front_draw_states(ww, hh); }
     if front_about { front_draw_about(ww, hh); }
     if link_dialog { link_draw_dialog(ww, hh); }
     // The Settings X button can request recovery while this frame is drawn.
@@ -470,6 +482,45 @@ fn front_draw_recent(ww: f32, hh: f32) {
     }
     ui::end(c); if ui::window_is_hidden(c, "Recent ROMs") { front_recent = false; }
 }
+fn front_draw_states(ww: f32, hh: f32) {
+    let c = front_ui; let w = min(360.0, ww - 16.0); let h = min(354.0, hh - 64.0);
+    let title: const u8[:] = if front_states_saving { "Save State" } else { "Load State" };
+    front_prepare_dialog(title, ui::rect((ww - w) / 2.0, (hh - h) / 2.0, w, h), front_states_reopen); front_states_reopen = false;
+    if ui::begin(c, title, ui::rect((ww - w) / 2.0, (hh - h) / 2.0, w, h), front_content_window_flags(ui::WINDOW_BORDER | ui::WINDOW_TITLE | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR)) {
+        ui::layout_row_dynamic(c, max(h - 82.0, 40.0), 1);
+        if ui::group_begin(c, "StateSlots", 0) {
+            // Two lines per slot (name, then save date) in a taller cell,
+            // so the dialog keeps its width.
+            ui::layout_row_dynamic(c, 40.0, 1);
+            for slot in 1..FRONT_STATE_SLOTS + 1 {
+                let exists = front_state_exists(slot);
+                let date = front_state_date(slot);
+                let disabled = !front_states_saving && !exists;
+                if disabled { ui::widget_disable_begin(c); }
+                let bounds = ui::widget_bounds(c);
+                if ui::button_label(c, "") && (front_states_saving || exists) {
+                    front_action = if front_states_saving { FrontAction.SaveStateSlot { value: slot } } else { FrontAction.LoadStateSlot { value: slot } };
+                    front_states = false;
+                }
+                let line_height = ui::info(ui::font(c)).height;
+                let top = bounds.y + max((bounds.h - 2.0 * line_height) / 2.0, 0.0);
+                let name = str("Slot ", slot);
+                let name_width = ui::text_width(ui::font(c), name);
+                ui::draw_text(c, ui::rect(bounds.x + (bounds.w - name_width) / 2.0, top, name_width, line_height), name, ui::font(c), UI_CLEAR, if disabled { UI_MUTED } else { UI_TEXT });
+                let detail: u8[>..] = if exists && date.len > 0 { copy(date) } else if exists { [] } else { str("(empty)") };
+                if detail.len > 0 {
+                    let detail_width = ui::text_width(ui::font(c), detail);
+                    ui::draw_text(c, ui::rect(bounds.x + (bounds.w - detail_width) / 2.0, top + line_height, detail_width, line_height), detail, ui::font(c), UI_CLEAR, UI_MUTED);
+                }
+                if disabled { ui::widget_disable_end(c); }
+            }
+            ui::group_end(c);
+        }
+        ui::layout_row_dynamic(c, 26.0, 1);
+        if ui::button_label(c, "Close") { front_states = false; }
+    }
+    ui::end(c); if ui::window_is_hidden(c, title) { front_states = false; }
+}
 fn front_version() -> const u8[:] {
     let v = embed_file("../VERSION"); var n = v.len;
     while n > 0 && (v[n - 1] == '\n' || v[n - 1] == '\r' || v[n - 1] == ' ') { n -= 1; }
@@ -497,8 +548,10 @@ fn front_do_action() {
         PickRom => front_pick_rom(),
         LoadRom => { let path = str(front_open_path); front_load(path); },
         ClearHistory => { settings.recent_count = 0; settings_save(); },
-        SaveState => front_save_state(),
-        LoadState => front_load_state(),
+        SaveState => front_open_states(true),
+        LoadState => front_open_states(false),
+        SaveStateSlot slot => front_save_state(slot.value),
+        LoadStateSlot slot => front_load_state(slot.value),
         OpenSettings => front_open_settings(),
         OpenAbout => front_open_about(),
         OpenLink => link_open_dialog(),

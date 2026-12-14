@@ -120,11 +120,16 @@ fn frontend_bios_eeprom_test() {
     let path = config_path("eeprom-test.ws");
     frontend_check("create cartridge fixture", write_file(path, cart[..]));
     let legacy: u8[2048] = [0x44; 2048];
-    frontend_check("create legacy ROM EEPROM", write_file(save_path(path, core::SAVE_INTERNAL_EEPROM), legacy[..]));
+    frontend_check("create legacy ROM EEPROM", write_file(legacy_save_path(path, core::SAVE_INTERNAL_EEPROM), legacy[..]));
     front_load(path);
+    // front_load canonicalizes front_path (symlinks, short names), and
+    // config saves are keyed by that path's hash; use it, not the raw
+    // fixture path, or the hash differs on macOS and Windows.
+    let rom_path = str(front_path);
     frontend_check("ROM switch keeps BIOS settings over old sidecar", front_path.len > 0 && front_bios_kind == 1 && frontend_internal_is(0x22));
     frontend_set_internal(0x55);
-    frontend_check("BIOS cartridge updates console and legacy sidecar", front_save_media() && frontend_saved_internal_is(bios_eeprom_path(1), 0x55) && frontend_saved_internal_is(save_path(path, core::SAVE_INTERNAL_EEPROM), 0x55));
+    frontend_check("BIOS cartridge updates console and config save", front_save_media() && frontend_saved_internal_is(bios_eeprom_path(1), 0x55) && frontend_saved_internal_is(save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x55));
+    frontend_check("legacy sidecar left untouched by writes", frontend_saved_internal_is(legacy_save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x44));
     settings.bios = 0; front_reset();
     frontend_check("direct boot retains ROM-local EEPROM", front_bios_kind == 0 && frontend_internal_is(0x55));
     frontend_set_internal(0x66);
@@ -135,6 +140,62 @@ fn frontend_bios_eeprom_test() {
     settings.bios = 3; front_load(path);
     frontend_check("missing console save imports legacy EEPROM", front_bios_kind == 3 && frontend_internal_is(0x66));
     frontend_check("legacy EEPROM becomes persistent console save", front_save_media() && frontend_saved_internal_is(bios_eeprom_path(3), 0x66));
+    // Cartridge saves migrate: a legacy ROM-local file is imported when
+    // saves/ has none, and writes go to saves/ without touching it.
+    settings.bios = 0; front_load(path);
+    frontend_check("config save wins over legacy sidecar", frontend_internal_is(0x66));
+    delete_file(save_path(rom_path, core::SAVE_INTERNAL_EEPROM));
+    frontend_set_internal(0);
+    load_saves(rom_path);
+    frontend_check("legacy sidecar imported when config save absent", frontend_internal_is(0x44));
+    frontend_set_internal(0x77);
+    frontend_check("write goes to config saves", front_save_media() && frontend_saved_internal_is(save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x77));
+    frontend_check("legacy sidecar still untouched after migration", frontend_saved_internal_is(legacy_save_path(rom_path, core::SAVE_INTERNAL_EEPROM), 0x44));
+    // Save-state slots: slot 1 keeps the legacy name, others are separate.
+    front_save_state(1);
+    frontend_check("slot 1 uses legacy state name", front_state_exists(1) && !front_state_exists(2));
+    frontend_set_internal(0x88);
+    front_save_state(2);
+    frontend_check("slot 2 saved separately", front_state_exists(2));
+    let slot_date = front_state_date(2);
+    frontend_check("slot date is formatted", slot_date.len == 16 && slot_date[4] == '-' && slot_date[7] == '-' && slot_date[10] == ' ' && slot_date[13] == ':');
+    frontend_check("empty slot has no date", front_state_date(3).len == 0);
+    frontend_set_internal(0x99);
+    front_load_state(1);
+    frontend_check("slot 1 restores its own state", frontend_internal_is(0x77));
+    front_load_state(2);
+    frontend_check("slot 2 restores its own state", frontend_internal_is(0x88));
+    front_load_state(3);
+    frontend_check("empty slot load leaves machine intact", frontend_internal_is(0x88) && !front_state_exists(3));
+    // Opening the slot picker pauses like the user's own Pause; Resume
+    // while it is open takes effect, and closing it never resumes.
+    front_paused = false;
+    let frames_before_picker = front_frames;
+    front_open_states(true);
+    frontend_check("slot picker pauses emulation", front_states && front_paused && front_run_frames(0) == 0 && front_frames == frames_before_picker);
+    front_toggle_pause();
+    frontend_check("resume works while slot picker is open", front_states && !front_paused);
+    front_toggle_pause();
+    front_states = false;
+    frontend_check("closing slot picker does not resume", front_paused);
+    // Below x2 the dialogs close like Settings, without resuming.
+    front_settings = true;
+    front_close_undersized_dialogs(false);
+    frontend_check("settings closes below x2", !front_settings);
+    front_open_about();
+    front_close_undersized_dialogs(true);
+    frontend_check("about stays open at x2 or larger", front_about);
+    front_close_undersized_dialogs(false);
+    frontend_check("about closes below x2", !front_about);
+    front_open_states(false);
+    front_close_undersized_dialogs(false);
+    frontend_check("slot picker closes below x2 without resuming", !front_states && front_paused);
+    front_paused = false;
+    for slot in 1..3 { delete_file(front_state_path(slot)); }
+    delete_dir(config_path("states"));
+    // Restore the BIOS-3 cartridge session the fixtures below expect.
+    settings.bios = 3; front_load(path);
+    frontend_check("back to BIOS 3 session", front_bios_kind == 3 && frontend_internal_is(0x66));
     // Failed load/save operations must leave the machine and original data intact.
     frontend_check("create corrupt EEPROM fixture", write_file(bios_eeprom_path(2), "bad"));
     settings.bios = 2; front_start_bios();
@@ -147,7 +208,8 @@ fn frontend_bios_eeprom_test() {
     frontend_check("BIOS EEPROM write failure is reported", !front_save_media() && frontend_internal_is(0x66));
     settings_dir = str(previous_dir);
     front_loaded = false; front_bios_kind = 0;
-    delete_file(config_path("blocked")); delete_file(path); delete_file(save_path(path, core::SAVE_INTERNAL_EEPROM));
+    delete_file(config_path("blocked")); delete_file(path); delete_file(legacy_save_path(rom_path, core::SAVE_INTERNAL_EEPROM));
+    delete_file(save_path(rom_path, core::SAVE_INTERNAL_EEPROM)); delete_dir(config_path("saves"));
     for kind in 1..4 { settings.bios = kind; delete_file(front_bios_path()); delete_file(bios_eeprom_path(kind)); }
     delete_dir(config_path("bios"));
 }

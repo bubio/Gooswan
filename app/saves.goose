@@ -1,18 +1,33 @@
 // Save-data persistence: the core hands out its save media as bytes;
-// the frontend keeps them next to the ROM as <rom>.sav (cartridge
-// SRAM), <rom>.eep (cartridge EEPROM, only when fitted) and <rom>.iep
-// (the console's internal EEPROM), plus <rom>.rtc for a cartridge
-// clock's registers. Loaded after power-on, written on ROM/BIOS switches,
+// the frontend keeps them in the configuration directory under saves/,
+// keyed by the ROM's full-path hash (like save states), as <hash>.sav
+// (cartridge SRAM), <hash>.eep (cartridge EEPROM, only when fitted),
+// <hash>.iep (the console's internal EEPROM) and <hash>.rtc (a cartridge
+// clock's registers), so ROM folders stay clean. Files written next to
+// the ROM by older versions are still read when the new location has
+// none; the next write goes to the new location and the old file is
+// left untouched. Loaded after power-on, written on ROM/BIOS switches,
 // reset and exit. BIOS boots also persist the console EEPROM independently.
 
-fn save_path(path: const u8[:], kind: i64) -> u8[>..] {
-    let extension = match kind {
+fn save_extension(kind: i64) -> const u8[:] {
+    return match kind {
         core::SAVE_SRAM => ".sav",
         core::SAVE_CART_EEPROM => ".eep",
         core::SAVE_RTC => ".rtc",
         _ => ".iep",
     };
-    return str(path, extension);
+}
+
+// Current location: saves/ in the configuration directory. Without a
+// configuration directory, fall back to the legacy ROM-local file.
+fn save_path(path: const u8[:], kind: i64) -> u8[>..] {
+    if settings_dir.len == 0 { return legacy_save_path(path, kind); }
+    return config_path(str("saves/", hash(path), save_extension(kind)));
+}
+
+// Legacy location: next to the ROM, as <rom>.sav and friends.
+fn legacy_save_path(path: const u8[:], kind: i64) -> u8[>..] {
+    return str(path, save_extension(kind));
 }
 
 fn load_saves(path: const u8[:], load_internal: bool = true) {
@@ -20,11 +35,15 @@ fn load_saves(path: const u8[:], load_internal: bool = true) {
         if kind == core::SAVE_INTERNAL_EEPROM && !load_internal { continue; }
         if core::save_size(kind) == 0 { continue; }
         var buf: u8[>..] = [];
+        // Prefer the configuration directory; import a legacy ROM-local
+        // file only when the new location has none yet.
         if read_file(save_path(path, kind), buf) { core::save_load(kind, buf); }
+        else if read_file(legacy_save_path(path, kind), buf) { core::save_load(kind, buf); }
     }
 }
 
 fn save_saves(path: const u8[:]) -> bool {
+    if settings_dir.len > 0 && !app_mkdirs(config_path("saves")) { return false; }
     var ok = true;
     for kind in core::SAVE_KINDS {
         if core::save_size(kind) == 0 { continue; }
@@ -36,7 +55,7 @@ fn save_saves(path: const u8[:]) -> bool {
 }
 
 // Console storage is keyed by the BIOS in use, never the next-boot setting.
-// Cartridge sidecars are still written for backward compatibility.
+// Cartridge saves live under saves/; see load_saves for legacy import.
 fn bios_path(kind: i64, extension: const u8[:]) -> u8[>..] {
     let name = match kind { 1 => "ws_irom", 2 => "wsc_irom", _ => "wc_irom" };
     return config_path(str("bios/", name, extension));
