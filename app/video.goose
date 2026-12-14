@@ -13,12 +13,47 @@ let front_fs = embed_shader("frag", """
     layout(location = 0) out vec4 o;
     void main() { o = texture(tex, v_uv); }
     """);
+// Smooth: Catmull-Rom interpolation (Mitchell-Netravali family,
+// B = 0, C = 1/2), a 4x4 tap cubic that keeps letters and edges crisp
+// without reshaping them the way pixel-art scalers do, and is visibly
+// sharper than bilinear. Runs entirely on the GPU.
+let front_fs_smooth = embed_shader("frag", """
+    layout(set = 2, binding = 0) uniform sampler2D tex;
+    layout(location = 0) in vec2 v_uv;
+    layout(location = 0) out vec4 o;
+    float catmull_rom(float x) {
+        float a = abs(x);
+        if (a < 1.0) { return 1.5 * a * a * a - 2.5 * a * a + 1.0; }
+        if (a < 2.0) { return -0.5 * a * a * a + 2.5 * a * a - 4.0 * a + 2.0; }
+        return 0.0;
+    }
+    void main() {
+        ivec2 size = textureSize(tex, 0);
+        vec2 pos = v_uv * vec2(size) - 0.5;
+        ivec2 base = ivec2(floor(pos));
+        vec2 f = pos - vec2(base);
+        vec4 sum = vec4(0.0);
+        float wsum = 0.0;
+        for (int j = -1; j <= 2; j++) {
+            float wy = catmull_rom(float(j) - f.y);
+            for (int i = -1; i <= 2; i++) {
+                float w = catmull_rom(float(i) - f.x) * wy;
+                ivec2 c = clamp(base + ivec2(i, j), ivec2(0), size - 1);
+                sum += texelFetch(tex, c, 0) * w;
+                wsum += w;
+            }
+        }
+        o = sum / wsum;
+        o.a = 1.0;
+    }
+    """);
 
 struct FrontVideo {
     texture:  gfx::Texture,
     nearest:  gfx::Sampler,
     linear:   gfx::Sampler,
     pipeline: gfx::Pipeline,
+    smooth:   gfx::Pipeline,
     width:    i64,
     height:   i64,
     viewport: float4                                  = float4 { 0.0, 0.0, 0.0, 0.0 },
@@ -53,6 +88,7 @@ fn front_video_open() -> FrontVideo {
         nearest:  gfx::sampler(gfx::NEAREST, gfx::CLAMP),
         linear:   gfx::sampler(gfx::LINEAR, gfx::CLAMP),
         pipeline: gfx::pipeline(front_vs, front_fs),
+        smooth:   gfx::pipeline(front_vs, front_fs_smooth),
         width:    w, height: h,
     };
 }
@@ -108,8 +144,8 @@ fn front_draw_video(video: FrontVideo&) {
 
     gfx::begin_screen(float4 { 0.0, 0.0, 0.0, 1.0 });
     gfx::viewport(left, y, draw_w, draw_h);
-    gfx::bind(video.pipeline);
-    gfx::bind_texture(gfx::FRAGMENT, 0, video.texture, if settings.linear && !front_check { video.linear } else { video.nearest });
+    gfx::bind(if settings.filter == 2 && !front_check { video.smooth } else { video.pipeline });
+    gfx::bind_texture(gfx::FRAGMENT, 0, video.texture, if settings.filter == 1 && !front_check { video.linear } else { video.nearest });
     gfx::draw(3);
     gfx::end_pass();
 }

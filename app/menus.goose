@@ -26,7 +26,7 @@ enum FrontAction {
     OpenAbout, OpenLink, Quit, TogglePause, Reset, StartBios, ToggleFullscreen,
     OpenBiosDirectory, CloseSettings, OpenRecent,
     SaveStateSlot { value: i64 }, LoadStateSlot { value: i64 },
-    Scale { value: i64 }, Rotate { value: i64 }, Filter { linear: bool },
+    Scale { value: i64 }, Rotate { value: i64 }, Filter { value: i64 },
 }
 var front_action = FrontAction.None;
 var front_open_path: u8[>..] = [];
@@ -205,7 +205,7 @@ fn front_draw_ui() {
                 FrontMenuItem { "BIOS Settings...", "", FrontAction.StartBios, true },
                 FrontMenuItem { "Link Play...", "", FrontAction.OpenLink, true },
             ];
-            let view_items: FrontMenuItem[13] = [
+            let view_items: FrontMenuItem[14] = [
                 FrontMenuItem { "Scale 1x", "Ctrl+1", FrontAction.Scale { value: 1 }, true, settings.scale == 1 },
                 FrontMenuItem { "Scale 2x", "Ctrl+2", FrontAction.Scale { value: 2 }, true, settings.scale == 2 },
                 FrontMenuItem { "Scale 3x", "Ctrl+3", FrontAction.Scale { value: 3 }, true, settings.scale == 3 },
@@ -217,8 +217,9 @@ fn front_draw_ui() {
                 FrontMenuItem { "Rotate Left", "Ctrl+Left", FrontAction.Rotate { value: 2 }, true, settings.rotation == 2 },
                 FrontMenuItem { "Rotate Right", "Ctrl+Right", FrontAction.Rotate { value: 1 }, true, settings.rotation == 1 },
                 FrontMenuItem { "", "", FrontAction.None, false },
-                FrontMenuItem { "Nearest", "", FrontAction.Filter { linear: false }, true, !settings.linear },
-                FrontMenuItem { "Bilinear", "", FrontAction.Filter { linear: true }, true, settings.linear },
+                FrontMenuItem { "Nearest", "", FrontAction.Filter { value: 0 }, true, settings.filter == 0 },
+                FrontMenuItem { "Bilinear", "", FrontAction.Filter { value: 1 }, true, settings.filter == 1 },
+                FrontMenuItem { "Smooth", "", FrontAction.Filter { value: 2 }, true, settings.filter == 2 },
             ];
             ui::menubar_begin(c);
             // Extra space belongs to header cells, not to the popup item spacing.
@@ -402,6 +403,14 @@ fn front_pad_label(button: i64) -> u8[>..] {
 }
 fn front_audio_settings() {
     let c = front_ui;
+    let video_note: const u8[:] = "Smooth keeps letters and edges crisp, visibly sharper than Bilinear.";
+    if front_box("VideoFilter", "Video", 132.0 + front_note_height(video_note, front_set_w - 70.0)) {
+        ui::layout_row_dynamic(c, 22.0, 1);
+        let filters: const u8[:][3] = ["Nearest", "Bilinear", "Smooth"];
+        for i in 3 { if ui::option_label(c, filters[i], settings.filter == i) && settings.filter != i { settings.filter = i; settings_save(); } }
+        front_note(video_note);
+        ui::group_end(c);
+    }
     let audio_note: const u8[:] = "Reduces aliasing in fast waveforms and PCM voice. Turn off for the original 24 kHz sample output.";
     if front_box("AudioQuality", "Audio", 62.0 + front_note_height(audio_note, front_set_w - 70.0)) {
         ui::layout_row_dynamic(c, 22.0, 1);
@@ -568,6 +577,6 @@ fn front_do_action() {
         OpenRecent => front_open_recent(),
         Scale scale => front_set_scale(scale.value),
         Rotate rotation => front_set_rotation(rotation.value),
-        Filter filter => { settings.linear = filter.linear; settings_save(); },
+        Filter filter => { settings.filter = filter.value; settings_save(); },
     }
 }

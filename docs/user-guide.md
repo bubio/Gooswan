@@ -49,7 +49,7 @@ ROMs and BIOS images are not distributed. Open your `.ws` or `.wsc` ROM from **F
 - Gamepad: D-pad = X-pad, South = B, East = A, Start = Start
 - `Esc` = close Settings, About, Recent ROMs or Link Play, or leave fullscreen
 
-The File / Emu / View menus expose ROM history, save/load state, settings, pause/reset, 1–4x window scales, fullscreen, left/right rotation, nearest/bilinear sampling, and the status-bar volume slider (click the speaker icon to mute). **Settings > A/V** holds enhanced audio and appearance. Enhanced audio (on by default) averages each 24 kHz sample over its window and upsamples with a band-limited filter, which reduces aliasing in fast waveforms and PCM voice; turn it off for Swanium-identical point samples. The game image retains its aspect ratio. Keyboard and gamepad buttons can be rebound in **Settings > Input**. Press Escape to cancel capture. Ctrl+O/S/L/P/R opens a ROM, saves/loads state, pauses, or resets. Ctrl+1–4 sets the window scale, and Ctrl+Up/Left/Right sets normal, left or right rotation. Ctrl+, opens settings, Ctrl+Q quits, and F11 toggles fullscreen. Command also works in place of Ctrl on macOS.
+The File / Emu / View menus expose ROM history, save/load state, settings, pause/reset, 1–4x window scales, fullscreen, left/right rotation, nearest/bilinear/smooth sampling, and the status-bar volume slider (click the speaker icon to mute). **Settings > A/V** holds the video filter, enhanced audio and appearance. The **Smooth** filter uses Catmull-Rom interpolation: letters and edges stay crisp and visibly sharper than bilinear, without the corner-rounding of pixel-art scalers that changes how text looks. Enhanced audio (on by default) averages each 24 kHz sample over its window and upsamples with a band-limited filter, which reduces aliasing in fast waveforms and PCM voice; turn it off for Swanium-identical point samples. The game image retains its aspect ratio. Keyboard and gamepad buttons can be rebound in **Settings > Input**. Press Escape to cancel capture. Ctrl+O/S/L/P/R opens a ROM, saves/loads state, pauses, or resets. Ctrl+1–4 sets the window scale, and Ctrl+Up/Left/Right sets normal, left or right rotation. Ctrl+, opens settings, Ctrl+Q quits, and F11 toggles fullscreen. Command also works in place of Ctrl on macOS.
 
 The status bar shows the ROM name, its state (paused / stopped), the model (Mono, Color, or Crystal when booted through the SwanCrystal BIOS), and FPS.
 
@@ -98,7 +98,7 @@ scale = 3
 volume = 100
 fullscreen = false
 rotation = 0 # 0=normal, 1=right, 2=left; opening a ROM follows its orientation flag
-bilinear = false
+filter = 0 # 0=nearest, 1=bilinear, 2=smooth (Catmull-Rom); the old bilinear key is still read
 enhanced_audio = true
 theme = 2 # 0=system, 1=light, 2=dark
 accent = 0 # 0=blue, 1=yellow, 2=red, 3=indigo, 4=pink
