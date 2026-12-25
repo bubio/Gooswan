@@ -25,7 +25,7 @@ import serial;
 
 let SCREEN_W:     i64 = 224;
 let SCREEN_H:     i64 = 144;
-let AUDIO_RATE:   i64 = 24000;         // stereo, interleaved L/R
+let AUDIO_RATE:   i64 = 24000;         // base rate; enhanced audio runs at 48000 (audio_rate())
 let FRAME_CYCLES: i64 = 40704;         // 159 lines x 256 cycles
 let CPU_HZ:       i64 = 3072000;
 
@@ -90,12 +90,15 @@ fn pixel(x: i64, y: i64) -> i64 { fb[y * SCREEN_W + x] }
 
 // Audio: off by default (headless runs pay nothing). When on, each
 // run_frame appends interleaved stereo i16-range samples at
-// AUDIO_RATE to core::aud_buf; the host drains it with audio_clear().
+// audio_rate() to core::aud_buf; the host drains it with audio_clear().
 fn set_audio(on: bool) { aud_enabled = on; apu_refresh_immediate(); }
 fn audio_len() -> i64 { aud_buf.len }
 fn audio_sample(i: i64) -> i64 { aud_buf[i] }
 fn audio_clear() { aud_buf = []; }
-// Enhanced audio (window-averaged channels, interpolated voice); see apu.goose.
+// Enhanced audio (48 kHz window-averaged channels, interpolated voice,
+// integrated HyperVoice); see apu.goose. Toggling changes audio_rate(),
+// so the host must retune its resampler and drain or drop queued samples
+// from the old rate first.
 fn audio_enhance(on: bool) { set_audio_hq(on); }
 
 // Save media. save_size is 0 when the cartridge has no such device.

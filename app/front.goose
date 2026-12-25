@@ -5,9 +5,12 @@ extern fn hostaudio_queued() -> i64;
 extern fn hostaudio_clear();
 extern fn hostaudio_volume(value: i64);
 extern fn hostaudio_enhance(on: i64);
+extern fn hostaudio_set_rate(rate: i64);
 extern fn hostaudio_close();
-let FRONT_AUDIO_AHEAD: i64 = 1272;
-let FRONT_MAX_RUN:     i64 = 8;
+// Queue target in source-rate frames: 53 ms of audio (1272 at 24 kHz,
+// 2544 at the enhanced 48 kHz), so pacing keeps the same time budget.
+fn front_audio_ahead() -> i64 { return core::audio_rate() * 53 / 1000; }
+let FRONT_MAX_RUN: i64 = 8;
 var front_audio_ok: bool = false;
 
 let FRONT_FRAME_PERIOD: f64 = (core::FRAME_CYCLES as f64) / core::CPU_HZ;
@@ -39,14 +42,21 @@ fn front_toggle_pause() {
 }
 
 fn front_set_volume() { hostaudio_volume(settings.volume); settings_save(); }
-// Enhanced audio: window-averaged APU output plus band-limited upsampling.
-fn front_apply_audio_quality() { core::audio_enhance(settings.enhanced_audio); hostaudio_enhance(if settings.enhanced_audio { 1 } else { 0 }); }
+// Enhanced audio: 48 kHz window-averaged APU output plus band-limited
+// upsampling and DC blocking. Drain queued samples at the old rate before
+// switching the core and the resampler to the new one.
+fn front_apply_audio_quality() {
+    front_audio_pump();
+    core::audio_enhance(settings.enhanced_audio);
+    hostaudio_set_rate(core::audio_rate());
+    hostaudio_enhance(if settings.enhanced_audio { 1 } else { 0 });
+}
 fn front_audio_pump() {
     if !front_audio_ok { core::audio_clear(); return; }
     var pcm: i16[>..] = [];
     for i in core::audio_len() { pcm.push(core::audio_sample(i) as! i16); }
     core::audio_clear();
-    hostaudio_push(pcm[..], if link_active() { FRONT_AUDIO_AHEAD } else { 0 });
+    hostaudio_push(pcm[..], if link_active() { front_audio_ahead() } else { 0 });
 }
 
 fn front_run_frames(max_frames: i64) -> i64 {
@@ -57,7 +67,7 @@ fn front_run_frames(max_frames: i64) -> i64 {
     var ran: i64 = 0;
     while ran < FRONT_MAX_RUN {
         if front_audio_ok && !link_active() {
-            if hostaudio_queued() >= FRONT_AUDIO_AHEAD { break; }
+            if hostaudio_queued() >= front_audio_ahead() { break; }
         } else {
             let now = gfx::time();
             if now < front_next_t { break; }
@@ -135,7 +145,7 @@ fn front_main() {
     if front_ui.id == 0 { print("ui: ", ui::error()); exit(3); }
     front_apply_theme();
     if !front_check { front_resize(); }
-    front_audio_ok = hostaudio_open(core::AUDIO_RATE);
+    front_audio_ok = hostaudio_open(core::audio_rate());
     hostaudio_volume(settings.volume);
     front_apply_audio_quality();
     if settings_notice.len > 0 { front_notify(settings_notice); }

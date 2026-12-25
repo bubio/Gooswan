@@ -1,5 +1,6 @@
 // Gooswan APU: noise LFSR, wave channels, sweep, voice / HyperVoice,
-// mixer readback ports and the 24 kHz stereo sample stream.
+// mixer readback ports and the stereo sample stream (24 kHz, or
+// 48 kHz in enhanced mode).
 namespace core;
 
 var lfsr:          i64 = 0; // APU noise LFSR (15-bit, XNOR feedback), read back through ports 92/93
@@ -79,7 +80,7 @@ fn apu_read_wave(ch: i64) { ch_sample[ch] = apu_wave_at(ch, ch_idx[ch]); }
 
 // Enhanced audio: the sum of the channel's levels over the next `dc` CPU
 // cycles (level after each cycle, as apu_chan_advance would leave it),
-// without touching the channel state. Averaging a 128-cycle window instead
+// without touching the channel state. Averaging the sample window instead
 // of point-sampling its last cycle removes most aliasing of fast waves.
 fn apu_chan_integral(ch: i64, dc: i64) -> i64 {
     let first = max(ch_period[ch], 1);
@@ -187,7 +188,8 @@ fn apu_tick(dc: i64) {
         // ordering inside the chunk is observable: the SDMA latch
         // and the fast-sweep test mode.
         let sdma_on = !model_mono && ((io_ports[SDMA_CTRL] as i64) & 0x80) != 0;
-        var chunk = if aud_enabled { min(remaining, 128 - aud_acc) } else { remaining };
+        let aud_period: i64 = if enhanced { 64 } else { 128 };
+        var chunk = if aud_enabled { min(remaining, aud_period - aud_acc) } else { remaining };
         // Voice interpolation accumulates per chunk, so where the old
         // feature loop ran it cycle by cycle (sweep or noise on), keep
         // that granularity to leave the enhanced PCM unchanged.
@@ -208,6 +210,12 @@ fn apu_tick(dc: i64) {
                     else { enh_acc[ch] += apu_chan_integral(ch, chunk); }
                 }
             }
+            // HyperVoice ports cannot change inside a chunk (port writes
+            // flush the APU first), so its level is constant here and the
+            // window integral is exact, direct-word mode included.
+            let hv_l, hv_r = hv_output();
+            enh_hv_l += hv_l * chunk;
+            enh_hv_r += hv_r * chunk;
         }
         if sdma_on { sdma_tick(chunk); } else { sdma_running = false; sdma_clock = 0; }
         if enhanced {
@@ -242,7 +250,7 @@ fn apu_tick(dc: i64) {
         }
         if aud_enabled {
             aud_acc += chunk;
-            if aud_acc >= 128 { aud_acc -= 128; audio_emit(); }
+            if aud_acc >= aud_period { aud_acc -= aud_period; audio_emit(); }
         }
         remaining -= chunk;
     }
@@ -299,7 +307,8 @@ fn apu_defer(dc: i64) {
 }
 
 // ---- Audio sample stream (M5): one stereo sample per 128 CPU
-// cycles (24 kHz), following Swanium's apu output model. mix_waves
+// cycles (24 kHz), following Swanium's apu output model; enhanced
+// mode emits every 64 cycles (48 kHz) instead. mix_waves
 // sums sample x volume nibbles per side and scales by 32; the voice
 // channel contributes its low-passed level routed by port 0x94 and
 // scaled by 64; HyperVoice sums into the same domain; port 0x91
@@ -313,14 +322,19 @@ var voice_lp_prev: i64      = 0;
 var voice_level:   i64      = 0;
 
 // Enhanced audio (audio_hq), a presentation-only layer: it never feeds back
-// into emulated state, so it is not part of save states. Each sample is the
-// mean over its 128-cycle window rather than the value at its last cycle,
-// and voice PCM is cubic-interpolated between latch writes (one interval
-// behind them) instead of held. The core default is off, so the headless
-// runners stay comparable with Swanium's 24 kHz point samples; the frontend
-// turns it on from the enhanced_audio setting (on by default).
+// into emulated state, so it is not part of save states. Samples come at
+// 48 kHz (one per 64 cycles); each is the mean over its window rather than
+// the value at its last cycle, voice PCM is cubic-interpolated between
+// latch writes (one interval behind them) instead of held, and HyperVoice
+// is window-integrated like the wave channels. The shorter window halves
+// the box-average high-frequency droop and lifts the Nyquist limit to
+// 24 kHz. The core default is off, so the headless runners stay comparable
+// with Swanium's 24 kHz point samples; the frontend turns it on from the
+// enhanced_audio setting (on by default).
 var audio_hq:   bool   = false;
 var enh_acc:    i64[4] = [0; 4];     // sum of channel level x cycles this window
+var enh_hv_l:   i64    = 0;          // sum of HyperVoice level x cycles this window
+var enh_hv_r:   i64    = 0;
 var enh_cycles: i64    = 0;          // cycles accumulated this window
 var vq_acc:     i64    = 0;          // sum of voice level (x256) x cycles
 var vq_q0:      i64    = 0;          // last three voice samples, x256, oldest first
@@ -329,9 +343,11 @@ var vq_q2:      i64    = 0;
 var vq_len:     i64    = 1;          // cycles the current segment (q1 to q2) is played over
 var vq_pos:     i64    = 0;
 
-fn enh_reset() { for ch in 4 { enh_acc[ch] = 0; } enh_cycles = 0; vq_acc = 0; }
+fn enh_reset() { for ch in 4 { enh_acc[ch] = 0; } enh_hv_l = 0; enh_hv_r = 0; enh_cycles = 0; vq_acc = 0; }
 fn vq_reset(v: i64) { vq_q0 = v * 256; vq_q1 = v * 256; vq_q2 = v * 256; vq_len = 1; vq_pos = 0; }
-fn set_audio_hq(on: bool) { audio_hq = on; enh_reset(); vq_reset(voice_level); apu_refresh_immediate(); }
+fn set_audio_hq(on: bool) { audio_hq = on; aud_acc = 0; enh_reset(); vq_reset(voice_level); apu_refresh_immediate(); }
+// Sample rate of the aud_buf stream in the current mode.
+fn audio_rate() -> i64 { return if audio_hq { 48000 } else { 24000 }; }
 
 // Channel 4 plays the LFSR bit instead of its wave in this mode (see apu_chan_level).
 fn clock_noise_level_mode(ctrl: i64) -> bool { return (ctrl & 0x88) == 0x88 && ((io_ports[SND_NOISE] as i64) & 0x10) != 0; }
@@ -396,8 +412,10 @@ fn audio_emit() {
         if (vv & 0x01) != 0 { vr = level; } else if (vv & 0x02) != 0 { vr = level >> 1; }
         vl = vl * 64 / 256; vr = vr * 64 / 256;
     } else { voice_lp_prev = 0; voice_level = 0; }
+    var hl: i64 = 0; var hr: i64 = 0;
+    if enhanced { hl = enh_hv_l / enh_cycles; hr = enh_hv_r / enh_cycles; }
+    else { hl, hr = hv_output(); }
     enh_reset();
-    let hl, hr = hv_output();
     var l: i64 = wl + vl + hl; var r: i64 = wr + vr + hr;
     let oc: i64 = io_ports[SND_OUTPUT_CTRL];
     if (oc & 0x80) != 0 { l = clamp16(l); r = clamp16(r); }

@@ -37,6 +37,7 @@ typedef struct { const int16_t *data; int64_t len; } ha_i16_slice;
 static SDL_AudioStream *ha_stream;
 static ha_resampler ha_resample;
 static ha_sinc ha_hist;
+static ha_dc ha_dcblock;
 static bool ha_enhance;
 static int16_t *ha_converted;
 static size_t ha_capacity;
@@ -44,8 +45,10 @@ static int64_t ha_volume = 100;
 
 /* Convert `rate` to the opened device's native rate ourselves. SDL still
    handles device sample-format/channel conversion, but not rate interpolation. */
+void hostaudio_set_rate(int64_t rate);
+
 bool hostaudio_open(int64_t rate) {
-    if (ha_stream) return true;
+    if (ha_stream) { hostaudio_set_rate(rate); return true; }
     if (rate <= 0 || rate > INT32_MAX) return false;
     if (!SDL_InitSubSystem(HA_INIT_AUDIO)) return false;
     SDL_AudioSpec spec = { HA_AUDIO_S16LE, 2, (int)rate };
@@ -60,6 +63,7 @@ bool hostaudio_open(int64_t rate) {
     }
     ha_resampler_init(&ha_resample, (uint32_t)rate, (uint32_t)device.freq);
     ha_sinc_init(&ha_hist);
+    ha_dc_init(&ha_dcblock, (uint32_t)device.freq);
     spec.freq = device.freq;
     if (!SDL_SetAudioStreamFormat(ha_stream, &spec, 0) || !SDL_ResumeAudioStreamDevice(ha_stream)) {
         SDL_DestroyAudioStream(ha_stream);
@@ -108,6 +112,7 @@ void hostaudio_push(ha_i16_slice pcm, int64_t target) {
         uint64_t samples = (uint64_t)remaining * ha_resample.out_rate / nominal * 2;
         if (samples < count) count = (size_t)samples;
     }
+    if (ha_enhance && count) ha_dc_process(&ha_dcblock, ha_converted, count);
     if (ha_volume != 100) {
         for (size_t i = 0; i < count; i++) ha_converted[i] = (int16_t)((int32_t)ha_converted[i] * ha_volume / 100);
     }
@@ -127,12 +132,25 @@ void hostaudio_clear(void) {
     ha_resampler_init(&ha_resample, ha_resample.in_rate, ha_resample.out_rate);
     ha_sinc_init(&ha_hist);
 }
-/* Band-limited (sinc) upsampling instead of linear; takes effect from the
-   next push, with the interpolation history restarted. Audio already queued
-   on the device keeps playing, so toggling does not cause a dropout. */
+/* Retune the resampler to a new source rate (enhanced audio runs the core
+   at 48 kHz, plain output at 24 kHz). The SDL stream already carries the
+   device rate, so no reopen is needed; queued device audio keeps playing
+   and only the interpolation history restarts. */
+void hostaudio_set_rate(int64_t rate) {
+    if (!ha_stream || rate <= 0 || rate > INT32_MAX) return;
+    if ((uint32_t)rate == ha_resample.in_rate) return;
+    ha_resampler_init(&ha_resample, (uint32_t)rate, ha_resample.out_rate);
+    ha_sinc_init(&ha_hist);
+    ha_dc_init(&ha_dcblock, ha_resample.out_rate);
+}
+/* Band-limited (sinc) upsampling plus DC blocking instead of linear; takes
+   effect from the next push, with the interpolation history restarted.
+   Audio already queued on the device keeps playing, so toggling does not
+   cause a dropout. */
 void hostaudio_enhance(int64_t on) {
     ha_enhance = on != 0;
     ha_resampler_init(&ha_resample, ha_resample.in_rate, ha_resample.out_rate);
     ha_sinc_init(&ha_hist);
+    ha_dc_init(&ha_dcblock, ha_resample.out_rate);
 }
 void hostaudio_volume(int64_t value) { ha_volume = value < 0 ? 0 : value > 100 ? 100 : value; }

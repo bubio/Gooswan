@@ -147,4 +147,32 @@ static size_t ha_sinc_process(ha_resampler *l, ha_sinc *r, const int16_t *input,
     }
     return used;
 }
+
+/* One-pole DC blocker (high-pass, ~20 Hz): y = x - x_prev + R * y_prev.
+   The wave channels are unipolar, so enhanced output carries a large DC
+   offset that real hardware's AC coupling would remove; this strips it
+   without touching audible bass (about -0.6 dB at 50 Hz). State is kept
+   across pushes; reset on init and on enhance toggles. */
+typedef struct {
+    float x_prev[2], y_prev[2];
+    float coeff; /* R, from the output rate */
+} ha_dc;
+
+static void ha_dc_init(ha_dc *d, uint32_t rate) {
+    *d = (ha_dc){0};
+    /* R = 1 - 2*pi*fc/rate for fc = 20 Hz. */
+    d->coeff = rate > 0 ? (float)(1.0 - 125.66370614359172 / (double)rate) : 0.0f;
+}
+
+static void ha_dc_process(ha_dc *d, int16_t *samples, size_t count) {
+    for (size_t i = 0; i + 1 < count; i += 2) {
+        for (size_t ch = 0; ch < 2; ch++) {
+            float x = (float)samples[i + ch];
+            float y = x - d->x_prev[ch] + d->coeff * d->y_prev[ch];
+            d->x_prev[ch] = x;
+            d->y_prev[ch] = y;
+            samples[i + ch] = ha_clip16(y);
+        }
+    }
+}
 #endif

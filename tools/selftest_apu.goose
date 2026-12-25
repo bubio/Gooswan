@@ -370,14 +370,20 @@ fn apu_test() {
     apu_check("aud mono clamps R", aud_buf[3], 32767);
     aud_enabled = false;
 
-    // Enhanced audio: each sample is the mean of its 128-cycle window.
+    // Enhanced audio: 48 kHz, each sample is the mean of its 64-cycle window.
     apu_reset_state();
     audio_hq = true; aud_enabled = true;
+    apu_check("enhanced sample rate is 48 kHz", audio_rate(), 48000);
     for i in 16 { mem[i] = 0xFF; }
     io_ports[0x80] = 0xFF; io_ports[0x81] = 0x07;
     io_ports[0x88] = 0xFF; io_ports[0x90] = 0x01; io_ports[0x91] = 0x80;
-    apu_tick(128);
+    apu_tick(63);
+    apu_check("enhanced emits nothing before 64 cycles", aud_buf.len, 0);
+    apu_tick(1);
+    apu_check("enhanced emits one sample per 64 cycles", aud_buf.len, 2);
     apu_check("enhanced constant wave matches point sample", aud_buf[0], 7200);
+    apu_tick(576);
+    apu_check("enhanced cadence is 48 kHz", aud_buf.len, 20);
     // A fast wave (period 3) against a per-cycle brute-force average.
     var expected: i64[3] = [0; 3];
     apu_reset_state();
@@ -387,15 +393,15 @@ fn apu_test() {
     io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
     for w in 3 {
         var sum: i64 = 0;
-        for i in 128 { apu_tick(1); sum += ch_sample[0]; }
-        expected[w] = sum * 32 / 128;
+        for i in 64 { apu_tick(1); sum += ch_sample[0]; }
+        expected[w] = sum * 32 / 64;
     }
     apu_reset_state();
     audio_hq = true; aud_enabled = true;
     for i in 16 { mem[i] = ((((i * 2 + 1) & 15) << 4) | ((i * 2) & 15)) as! u8; }
     io_ports[0x80] = 0xFD; io_ports[0x81] = 7;
     io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
-    apu_tick(384);
+    apu_tick(192);
     apu_check("enhanced window 0 is the cycle mean", aud_buf[0], expected[0]);
     apu_check("enhanced window 1 is the cycle mean", aud_buf[2], expected[1]);
     apu_check("enhanced window 2 is the cycle mean", aud_buf[4], expected[2]);
@@ -406,7 +412,7 @@ fn apu_test() {
     for i in 16 { mem[i] = ((((i * 2 + 1) & 15) << 4) | ((i * 2) & 15)) as! u8; }
     io_ports[0x80] = 0xFD; io_ports[0x81] = 7;
     io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
-    for i in 384 { apu_tick(1); }
+    for i in 192 { apu_tick(1); }
     apu_check("enhanced bulk and single-cycle audio agree", if to_bytes(aud_buf[..]) == enhanced_pcm { 1 } else { 0 }, 1);
     // Voice PCM ramps over the previous write interval instead of holding.
     apu_reset_state();
@@ -414,12 +420,12 @@ fn apu_test() {
     model_mono = false;
     io_ports[0x90] = 0x20; io_ports[0x94] = 5; io_ports[0x91] = 0x80;
     port_wr(0x89, 0xFF);
-    apu_tick(128);
+    apu_tick(64);
     apu_check("enhanced voice first write", aud_buf[0], 8128);
     port_wr(0x89, 0x7F);
-    apu_tick(128);
+    apu_tick(64);
     apu_check("enhanced voice curves into the new sample", aud_buf[2], 5048);
-    apu_tick(128);
+    apu_tick(64);
     apu_check("enhanced voice settles on the new sample", aud_buf[4], -64);
     // Cubic interpolation reproduces a steady slope exactly (one interval behind).
     apu_reset_state();
@@ -428,9 +434,36 @@ fn apu_test() {
     io_ports[0x90] = 0x20; io_ports[0x94] = 5; io_ports[0x91] = 0x80;
     for k in 4 {
         port_wr(0x89, 0x80 + k * 10);
-        apu_tick(128);
+        apu_tick(64);
     }
     apu_check("enhanced voice follows a steady slope", aud_buf[6], 1600);
+    // HyperVoice is window-integrated in enhanced mode: half a window at
+    // full level and half at zero averages to half, where the point sample
+    // would read only the final level.
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    model_mono = false;
+    io_ports[0x60] = 0x80;
+    io_ports[0x6A] = 0x80; io_ports[0x69] = 0x40; io_ports[0x6B] = 0x40;
+    io_ports[0x91] = 0x80;
+    apu_tick(32);
+    io_ports[0x69] = 0x00;
+    apu_tick(32);
+    apu_check("enhanced hv is the window mean", aud_buf[0], 8192);
+    apu_check("enhanced hv R silent", aud_buf[1], 0);
+    // Direct-word mode integrates the same way.
+    apu_reset_state();
+    audio_hq = true; aud_enabled = true;
+    model_mono = false;
+    io_ports[0x60] = 0x80;
+    io_ports[0x6A] = 0x80; io_ports[0x6B] = 0x40;
+    io_ports[0x64] = 0x10; io_ports[0x65] = 0x27;
+    io_ports[0x91] = 0x80;
+    apu_tick(32);
+    io_ports[0x64] = 0; io_ports[0x65] = 0;
+    apu_tick(32);
+    apu_check("enhanced hv direct word is the window mean", aud_buf[0], 5000);
     audio_hq = false; aud_enabled = false;
+    apu_check("plain sample rate is 24 kHz", audio_rate(), 24000);
     print("apu_test: ", apu_pass, " passed, ", apu_fail, " failed");
 }
