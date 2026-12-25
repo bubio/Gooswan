@@ -49,11 +49,14 @@ static size_t ha_resampler_process(ha_resampler *r, const int16_t *input,
 }
 
 /* Band-limited alternative to the linear interpolator above: a Kaiser-windowed
-   sinc (32 taps, cutoff just under the source Nyquist) evaluated at the same
-   fractional positions. It removes the spectral images that linear upsampling
-   leaves above the source band. Output length and cadence equal the linear
-   resampler's; the signal is delayed by HA_SINC_HALF - 1 source frames.
-   Only used for upsampling; other ratios keep the linear path. */
+   sinc (32 taps, cutoff just under the lower of the source and destination
+   Nyquist limits) evaluated at the same fractional positions. It removes the
+   spectral images that linear upsampling leaves above the source band, and
+   the aliasing linear downsampling (48 kHz core to a 44.1 kHz device) folds
+   back in. Output length and cadence equal the linear resampler's; the
+   signal is delayed by HA_SINC_HALF - 1 source frames. For downsampling the
+   kernel is stretched by in_rate / out_rate so its cutoff tracks the
+   destination Nyquist; the per-output normalisation restores unity gain. */
 #define HA_SINC_HALF 16
 #define HA_SINC_RES 256
 
@@ -132,12 +135,15 @@ static size_t ha_sinc_process(ha_resampler *l, ha_sinc *r, const int16_t *input,
         }
         memmove(r->hist[0], r->hist[1], sizeof(r->hist) - sizeof(r->hist[0]));
         r->hist[2 * HA_SINC_HALF - 1][0] = current[0]; r->hist[2 * HA_SINC_HALF - 1][1] = current[1];
+        /* Downsampling stretches the kernel so the cutoff sits just under
+           the destination Nyquist instead of the source one. */
+        double scale = l->out_rate < l->in_rate ? (double)l->out_rate / l->in_rate : 1.0;
         while (l->phase <= l->out_rate) {
             /* Position between hist[HALF-1] (older) and hist[HALF] (newer). */
             double frac = (double)l->phase / l->out_rate;
             float acc[2] = {0, 0}, norm = 0;
             for (int k = 0; k < 2 * HA_SINC_HALF; k++) {
-                float w = ha_sinc_weight((double)(k - (HA_SINC_HALF - 1)) - frac);
+                float w = ha_sinc_weight(((double)(k - (HA_SINC_HALF - 1)) - frac) * scale);
                 acc[0] += w * r->hist[k][0]; acc[1] += w * r->hist[k][1]; norm += w;
             }
             output[used++] = ha_clip16(acc[0] / norm); output[used++] = ha_clip16(acc[1] / norm);
@@ -174,5 +180,28 @@ static void ha_dc_process(ha_dc *d, int16_t *samples, size_t count) {
             samples[i + ch] = ha_clip16(y);
         }
     }
+}
+
+/* Soft clipping for enhanced mode: unity gain up to a 0.75 full-scale knee,
+   then a tanh bend (Pade approximant, exact at the clamp) with unit slope
+   at the knee and full scale as the asymptote. The core hard-clips at
+   full scale, so this only rounds peaks that reach the top quarter;
+   small and moderate signals pass bit-identical. */
+static float ha_tanh_approx(float z) {
+    if (z > 3.0f) z = 3.0f;
+    if (z < -3.0f) z = -3.0f;
+    return z * (27.0f + z * z) / (27.0f + 9.0f * z * z);
+}
+
+static int16_t ha_soft_clip(float v) {
+    const float knee = 24576.0f; /* 0.75 * 32768 */
+    float a = v < 0 ? -v : v;
+    if (a <= knee) return ha_clip16(v);
+    float bent = knee + (32768.0f - knee) * ha_tanh_approx((a - knee) / (32768.0f - knee));
+    return ha_clip16(v < 0 ? -bent : bent);
+}
+
+static void ha_soft_clip_process(int16_t *samples, size_t count) {
+    for (size_t i = 0; i < count; i++) samples[i] = ha_soft_clip((float)samples[i]);
 }
 #endif

@@ -384,17 +384,27 @@ fn apu_test() {
     apu_check("enhanced constant wave matches point sample", aud_buf[0], 7200);
     apu_tick(576);
     apu_check("enhanced cadence is 48 kHz", aud_buf.len, 20);
-    // A fast wave (period 3) against a per-cycle brute-force average.
-    var expected: i64[3] = [0; 3];
+    // A fast wave (period 3) against a per-cycle brute-force blended
+    // window: window 0 is the plain box mean (no predecessor yet), later
+    // windows average the box mean with the triangular window (previous
+    // window weighted 1..64 rising, current 64..1 falling, over 4160),
+    // so the combined numerator divides by 8320.
+    var levels:   i64[192] = [0; 192];
+    var expected: i64[3]   = [0; 3];
     apu_reset_state();
     audio_hq = false; aud_enabled = true;
     for i in 16 { mem[i] = ((((i * 2 + 1) & 15) << 4) | ((i * 2) & 15)) as! u8; }
     io_ports[0x80] = 0xFD; io_ports[0x81] = 7;
     io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
+    for i in 192 { apu_tick(1); levels[i] = ch_sample[0]; }
     for w in 3 {
-        var sum: i64 = 0;
-        for i in 64 { apu_tick(1); sum += ch_sample[0]; }
-        expected[w] = sum * 32 / 64;
+        var acc: i64 = 0;
+        if w == 0 {
+            for i in 64 { acc += levels[i] * 130; }
+        } else {
+            for i in 64 { acc += levels[w * 64 + i] * 65 + levels[(w - 1) * 64 + i] * (i + 1) + levels[w * 64 + i] * (64 - i); }
+        }
+        expected[w] = acc * 32 / 8320;
     }
     apu_reset_state();
     audio_hq = true; aud_enabled = true;
@@ -402,9 +412,9 @@ fn apu_test() {
     io_ports[0x80] = 0xFD; io_ports[0x81] = 7;
     io_ports[0x88] = 0x10; io_ports[0x90] = 1; io_ports[0x91] = 0x80;
     apu_tick(192);
-    apu_check("enhanced window 0 is the cycle mean", aud_buf[0], expected[0]);
-    apu_check("enhanced window 1 is the cycle mean", aud_buf[2], expected[1]);
-    apu_check("enhanced window 2 is the cycle mean", aud_buf[4], expected[2]);
+    apu_check("enhanced window 0 is the box mean", aud_buf[0], expected[0]);
+    apu_check("enhanced window 1 is the blended mean", aud_buf[2], expected[1]);
+    apu_check("enhanced window 2 is the blended mean", aud_buf[4], expected[2]);
     apu_check("enhanced mean differs from the point sample", if aud_buf[0] != 11 * 32 { 1 } else { 0 }, 1);
     let enhanced_pcm = to_bytes(aud_buf[..]);
     apu_reset_state();
@@ -421,7 +431,8 @@ fn apu_test() {
     io_ports[0x90] = 0x20; io_ports[0x94] = 5; io_ports[0x91] = 0x80;
     port_wr(0x89, 0xFF);
     apu_tick(64);
-    apu_check("enhanced voice first write", aud_buf[0], 8128);
+    // 127 * 64: the raw latch value, not the two-tap average's 63 * 64.
+    apu_check("enhanced voice first write reaches the raw sample", aud_buf[0], 8128);
     port_wr(0x89, 0x7F);
     apu_tick(64);
     apu_check("enhanced voice curves into the new sample", aud_buf[2], 5048);
@@ -449,8 +460,13 @@ fn apu_test() {
     apu_tick(32);
     io_ports[0x69] = 0x00;
     apu_tick(32);
-    apu_check("enhanced hv is the window mean", aud_buf[0], 8192);
+    apu_check("enhanced hv first window is the box mean", aud_buf[0], 8192);
     apu_check("enhanced hv R silent", aud_buf[1], 0);
+    // The next window is silent, so only half the triangle's rising
+    // half of the previous window remains:
+    // 16384 * (1 + ... + 32) / 8320 = 1039.
+    apu_tick(64);
+    apu_check("enhanced hv blended tail", aud_buf[2], 1039);
     // Direct-word mode integrates the same way.
     apu_reset_state();
     audio_hq = true; aud_enabled = true;
