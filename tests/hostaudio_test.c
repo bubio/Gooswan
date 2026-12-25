@@ -159,9 +159,50 @@ int64_t hostaudio_self_test(void) {
         int16_t dcs[64];
         for (size_t i = 0; i < 64; i++) dcs[i] = 5000;
         hostaudio_push((ha_i16_slice){dcs, 64}, 0);
-        check("enhanced push produces upsampled output", captured_count == 126 && captured[80] >= 4999 && captured[80] <= 5001);
+        check("enhanced push produces upsampled output", captured_count == 126);
+        /* The DC blocker is already pulling the constant level down. */
+        check("enhanced push blocks DC", captured[124] < 4600 && captured[124] > 0);
     }
+    /* A long constant input decays to silence through the DC blocker. */
+    {
+        static int16_t dcs[9600];
+        for (size_t i = 0; i < 9600; i++) dcs[i] = 5000;
+        captured_count = 0; queued_bytes = 0;
+        hostaudio_push((ha_i16_slice){dcs, 9600}, 0);
+        int16_t tail = captured[captured_count - 2];
+        check("DC decays to near zero", tail >= -25 && tail <= 25);
+    }
+    /* Retuning to the enhanced 48 kHz core rate: 1:1 with a 48 kHz device,
+       and queue accounting follows the new source rate. */
+    hostaudio_set_rate(48000);
+    check("set_rate retunes the resampler", ha_resample.in_rate == 48000 && ha_resample.out_rate == 48000);
+    captured_count = 0; queued_bytes = 0;
+    {
+        int16_t frame48[1272];
+        for (size_t i = 0; i < 1272; i++) frame48[i] = 0;
+        hostaudio_push((ha_i16_slice){frame48, 1272}, 0);
+        check("48 kHz push is 1:1 at a 48 kHz device", captured_count == 1272);
+        check("queue accounting at 48 kHz", hostaudio_queued() == 636);
+    }
+    hostaudio_set_rate(24000);
     hostaudio_enhance(0);
+    /* DC blocker unit checks: constant decays, a 1 kHz tone passes. */
+    {
+        ha_dc dc; ha_dc_init(&dc, 48000);
+        static int16_t buf[96000];
+        for (size_t i = 0; i < 96000; i++) buf[i] = 10000;
+        ha_dc_process(&dc, buf, 96000);
+        check("DC blocker removes a constant offset", buf[95998] >= -5 && buf[95998] <= 5);
+        ha_dc_init(&dc, 48000);
+        for (size_t i = 0; i < 48000; i++) {
+            int16_t v = (int16_t)(10000 * ha_sinpi(2.0 * 1000 * (double)i / 48000));
+            buf[i * 2] = v; buf[i * 2 + 1] = v;
+        }
+        ha_dc_process(&dc, buf, 96000);
+        int16_t peak = 0;
+        for (size_t i = 48000; i < 96000; i++) if (buf[i] > peak) peak = buf[i];
+        check("DC blocker passes a 1 kHz tone", peak > 9800 && peak <= 10100);
+    }
     hostaudio_close();
     native_rate = 44100;
     captured_count = 0; queued_bytes = 0;

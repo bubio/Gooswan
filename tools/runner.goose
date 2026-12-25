@@ -172,8 +172,10 @@ fn wav_write() {
     let fmt = "fmt "; for i in fmt.len { w.push(fmt[i]); }
     w.push(16); w.push(0); w.push(0); w.push(0);
     w.push(1); w.push(0); w.push(2); w.push(0);
-    w.push(0xC0); w.push(0x5D); w.push(0); w.push(0);
-    w.push(0x80); w.push(0xBB); w.push(0); w.push(0);
+    let rate: i64 = audio_rate();
+    w.push((rate & 0xFF) as! u8); w.push(((rate >> 8) & 0xFF) as! u8); w.push(((rate >> 16) & 0xFF) as! u8); w.push(((rate >> 24) & 0xFF) as! u8);
+    let byte_rate: i64 = rate * 4;
+    w.push((byte_rate & 0xFF) as! u8); w.push(((byte_rate >> 8) & 0xFF) as! u8); w.push(((byte_rate >> 16) & 0xFF) as! u8); w.push(((byte_rate >> 24) & 0xFF) as! u8);
     w.push(4); w.push(0); w.push(16); w.push(0);
     let data = "data"; for i in data.len { w.push(data[i]); }
     w.push((data_bytes & 0xFF) as! u8); w.push(((data_bytes >> 8) & 0xFF) as! u8); w.push(((data_bytes >> 16) & 0xFF) as! u8); w.push(((data_bytes >> 24) & 0xFF) as! u8);

@@ -421,7 +421,7 @@ fn front_audio_settings() {
         front_note(video_note);
         ui::group_end(c);
     }
-    let audio_note: const u8[:] = "Reduces aliasing in fast waveforms and PCM voice. Turn off for the original 24 kHz sample output.";
+    let audio_note: const u8[:] = "48 kHz window-averaged output with DC blocking; reduces aliasing in fast waveforms and PCM voice. Turn off for the original 24 kHz sample output.";
     if front_box("AudioQuality", "Audio", 62.0 + front_note_height(audio_note, front_set_w - 70.0)) {
         ui::layout_row_dynamic(c, 22.0, 1);
         if ui::checkbox_label(c, "Enhanced audio", settings.enhanced_audio) { front_apply_audio_quality(); settings_save(); }
