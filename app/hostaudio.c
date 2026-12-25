@@ -101,7 +101,7 @@ void hostaudio_push(ha_i16_slice pcm, int64_t target) {
         if (!grown) return;
         ha_converted = grown; ha_capacity = needed;
     }
-    size_t count = ha_enhance && ha_resample.out_rate > ha_resample.in_rate
+    size_t count = ha_enhance && ha_resample.out_rate != ha_resample.in_rate
         ? ha_sinc_process(&ha_resample, &ha_hist, pcm.data, frames, ha_converted)
         : ha_resampler_process(&ha_resample, pcm.data, frames, ha_converted);
     // Large bursts after a host stall must not build up unbounded latency.
@@ -112,7 +112,10 @@ void hostaudio_push(ha_i16_slice pcm, int64_t target) {
         uint64_t samples = (uint64_t)remaining * ha_resample.out_rate / nominal * 2;
         if (samples < count) count = (size_t)samples;
     }
-    if (ha_enhance && count) ha_dc_process(&ha_dcblock, ha_converted, count);
+    if (ha_enhance && count) {
+        ha_dc_process(&ha_dcblock, ha_converted, count);
+        ha_soft_clip_process(ha_converted, count);
+    }
     if (ha_volume != 100) {
         for (size_t i = 0; i < count; i++) ha_converted[i] = (int16_t)((int32_t)ha_converted[i] * ha_volume / 100);
     }

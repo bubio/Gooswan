@@ -203,6 +203,58 @@ int64_t hostaudio_self_test(void) {
         for (size_t i = 48000; i < 96000; i++) if (buf[i] > peak) peak = buf[i];
         check("DC blocker passes a 1 kHz tone", peak > 9800 && peak <= 10100);
     }
+    /* Soft clipping: identity below the knee, compressed above it,
+       monotonic across the whole range, never reaching full scale. */
+    {
+        check("soft clip passes small signals unchanged",
+              ha_soft_clip(0) == 0 && ha_soft_clip(1000) == 1000 && ha_soft_clip(-24576) == -24576);
+        int16_t peak = ha_soft_clip(32767);
+        check("soft clip compresses full scale below the rail", peak > 30000 && peak < 32767);
+        check("soft clip is symmetric", ha_soft_clip(-32768) == -peak || ha_soft_clip(-32768) == -peak - 1);
+        bool monotonic = true;
+        int16_t prev = ha_soft_clip(-40000);
+        for (int v = -39999; v <= 40000; v++) {
+            int16_t y = ha_soft_clip((float)v);
+            if (y < prev) monotonic = false;
+            prev = y;
+        }
+        check("soft clip is monotonic", monotonic);
+        check("soft clip asymptote is full scale", ha_soft_clip(100000) == 32767 && ha_soft_clip(40000) > 32000 && ha_soft_clip(40000) < 32767);
+    }
+    /* Band-limited downsampling 48 kHz -> 44.1 kHz: cadence matches the
+       linear path, DC is preserved, chunk boundaries do not alter PCM,
+       and a 23 kHz tone (above the destination Nyquist) is attenuated
+       instead of aliasing back at full level. */
+    {
+        int16_t dc[1200], out_a[4096], out_b[4096], split[4096];
+        for (size_t i = 0; i < 1200; i++) dc[i] = 10000;
+        ha_resampler lin, a, b; ha_sinc ha, hb;
+        ha_resampler_init(&lin, 48000, 44100);
+        ha_resampler_init(&a, 48000, 44100); ha_resampler_init(&b, 48000, 44100);
+        ha_sinc_init(&ha); ha_sinc_init(&hb);
+        size_t expect = ha_resampler_process(&lin, dc, 600, out_a);
+        size_t n = ha_sinc_process(&a, &ha, dc, 600, out_b), m = 0;
+        check("sinc downsample cadence matches linear", n == expect);
+        bool flat = true;
+        for (size_t i = 0; i < n; i++) if (out_b[i] < 9999 || out_b[i] > 10001) flat = false;
+        check("sinc downsample preserves DC", flat);
+        for (size_t i = 0; i < 600; i++) m += ha_sinc_process(&b, &hb, dc + i * 2, 1, split + m);
+        check("sinc downsample chunk boundaries do not alter PCM", m == n && !memcmp(split, out_b, n * sizeof(*split)));
+        int16_t tone[2400], lin_out[4096], sinc_out[4096];
+        for (size_t i = 0; i < 1200; i++) {
+            int16_t v = (int16_t)(10000 * ha_sinpi(2.0 * 23000 * (double)i / 48000));
+            tone[i * 2] = v; tone[i * 2 + 1] = v;
+        }
+        ha_resampler l, s2; ha_sinc hs;
+        ha_resampler_init(&l, 48000, 44100); ha_resampler_init(&s2, 48000, 44100); ha_sinc_init(&hs);
+        size_t nl = ha_resampler_process(&l, tone, 1200, lin_out);
+        size_t ns = ha_sinc_process(&s2, &hs, tone, 1200, sinc_out);
+        int lin_peak = 0, sinc_peak = 0;
+        for (size_t i = 200; i < nl; i++) if (abs(lin_out[i]) > lin_peak) lin_peak = abs(lin_out[i]);
+        for (size_t i = 200; i < ns; i++) if (abs(sinc_out[i]) > sinc_peak) sinc_peak = abs(sinc_out[i]);
+        check("linear downsampling aliases the 23 kHz tone", lin_peak > 5000);
+        check("sinc downsampling suppresses the alias", sinc_peak < lin_peak / 4);
+    }
     hostaudio_close();
     native_rate = 44100;
     captured_count = 0; queued_bytes = 0;
