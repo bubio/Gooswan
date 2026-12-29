@@ -19,10 +19,6 @@ A WonderSwan / WonderSwan Color emulator for macOS, Windows and Linux, written i
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="PC88Airで動くFLAPPY 88" width="752">
-</p>
-
-<p align="center">
   <img src=docs/screenshot.png" alt="Gooswan running WonderBreakanoid" width="784"><br>
   <sub>Game: <a href="https://github.com/xdanieldzd/WonderBreakanoid">WonderBreakanoid</a> by xdaniel (MIT)</sub>
 </p>
