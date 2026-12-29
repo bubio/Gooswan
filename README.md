@@ -18,6 +18,15 @@ A WonderSwan / WonderSwan Color emulator for macOS, Windows and Linux, written i
   </a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="PC88Airで動くFLAPPY 88" width="752">
+</p>
+
+<p align="center">
+  <img src=docs/screenshot.png" alt="Gooswan running WonderBreakanoid" width="784"><br>
+  <sub>Game: <a href="https://github.com/xdanieldzd/WonderBreakanoid">WonderBreakanoid</a> by xdaniel (MIT)</sub>
+</p>
+
 ## Download
 
 Download the ZIP for your system from [Releases](https://github.com/bubio/Gooswan/releases/latest) and extract it.
