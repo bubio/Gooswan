@@ -1,5 +1,7 @@
-// Screenshot saving: the emulated frame as a PNG under screenshots/ in
-// the configuration directory (beside saves/ and states/). The picture
+// Screenshot saving: the emulated frame as a PNG under a gooswan
+// folder inside the user's Pictures folder (~/Pictures/gooswan on
+// macOS/Linux, %USERPROFILE%\Pictures\gooswan on Windows; Linux
+// honours XDG_PICTURES_DIR). The picture
 // is the raw framebuffer in display orientation (vertical games are
 // saved rotated, as shown), scaled by the current integer window scale
 // with nearest-neighbour pixels. The bilinear/smooth filters are GPU
@@ -9,6 +11,17 @@
 // files (about 0.9 MB at 3x for a 224x144 frame).
 
 extern fn host_timestamp(out: u8[:]) -> i64;
+extern fn hostpictures_dir(out: u8[:]) -> i64;
+
+// GOOSWAN_SCREENSHOT_DIR overrides the destination (tests, portable use).
+fn screenshot_dir() -> u8[>..] {
+    var dir: u8[>..] = [];
+    if env("GOOSWAN_SCREENSHOT_DIR", dir) && dir.len > 0 { return dir; }
+    var path: u8[4096] = [0; 4096];
+    let n = hostpictures_dir(path[..]);
+    if n > 0 && n < 4096 { dir.append(path[..n]); }
+    return dir;
+}
 
 fn png_crc32(data: const u8[:]) -> i64 {
     var crc: i64 = 0xFFFFFFFF;
@@ -130,18 +143,19 @@ fn screenshot_stem() -> u8[>..] {
 
 fn front_save_screenshot() {
     if !front_loaded { front_notify("Open a cartridge ROM first"); return; }
-    if settings_dir.len == 0 || !app_mkdirs(config_path("screenshots")) {
+    let dir = screenshot_dir();
+    if dir.len == 0 || !app_mkdirs(dir) {
         front_notify("Could not create screenshots directory");
         return;
     }
     var stamp: u8[32] = [0; 32];
     let stamp_len = host_timestamp(stamp[..]);
     let when = if stamp_len > 0 && stamp_len < 32 { str(stamp[..stamp_len]) } else { str(clock_ns()) };
-    let base = str("screenshots/", screenshot_stem(), "-", when);
-    var path = config_path(str(base, ".png"));
+    let base = str(screenshot_stem(), "-", when);
+    var path = str(dir, "/", base, ".png");
     var suffix: i64 = 2;
     while file_exists(path) {
-        path = config_path(str(base, "-", suffix, ".png"));
+        path = str(dir, "/", base, "-", suffix, ".png");
         suffix += 1;
     }
     let rgb, w, h = screenshot_frame_rgb();

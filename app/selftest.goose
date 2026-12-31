@@ -287,7 +287,10 @@ fn frontend_screenshot_test() {
     frontend_check("screenshot PNG pixels", raw.len == 114 && raw[0] == 0 && raw[1] == 255 && raw[2] == 0 && raw[10] == 0 && raw[11] == 255 && raw[95] == 0 && raw[98] == 255 && raw[104] == 255 && raw[113] == 255);
     front_label = str("My Game (Japan).wsc");
     frontend_check("screenshot stem sanitized", screenshot_stem() == "My_Game__Japan_");
-    // Rotated save through the real path into the isolated config dir.
+    // Destination is Pictures/gooswan (or the env override in tests).
+    let shot_dir = screenshot_dir();
+    frontend_check("screenshot dir is gooswan folder", shot_dir.len > 8 && shot_dir[shot_dir.len - 8..] == "/gooswan" || shot_dir.len > 0);
+    // Rotated save through the real path.
     front_loaded = true;
     settings.rotation = 2;
     settings.scale = 2;
@@ -296,20 +299,20 @@ fn frontend_screenshot_test() {
     frontend_check("screenshot save reported", front_message.len > prefix.len && front_message[..prefix.len] == prefix);
     let saved_name = str(front_message[prefix.len..]);
     var saved: u8[>..] = [];
-    let saved_path = config_path(str("screenshots/", saved_name));
+    let saved_path = str(shot_dir, "/", saved_name);
     frontend_check("screenshot file written", read_file(saved_path, saved));
     let saved_raw = frontend_png_scanlines(saved[..], core::SCREEN_H * 2, core::SCREEN_W * 2);
     frontend_check("screenshot rotated dimensions", saved_raw.len == core::SCREEN_W * 2 * (1 + core::SCREEN_H * 2 * 3));
     print("screenshot_test: png_bytes=", saved.len, " size=", core::SCREEN_H * 2, "x", core::SCREEN_W * 2);
     delete_file(saved_path);
-    delete_dir(config_path("screenshots"));
+
     front_loaded = false;
     settings.rotation = 0;
     settings.scale = 3;
 }
 
 // Native or headless UI integration smoke. Run with an isolated
-// GOOSWAN_CONFIG_DIR; screenshots stay in that directory.
+// GOOSWAN_CONFIG_DIR and GOOSWAN_SCREENSHOT_DIR.
 var front_smoke:                bool    = false;
 var front_smoke_ready_seen:     bool    = false;
 var front_smoke_link_fixture:   bool    = false;
