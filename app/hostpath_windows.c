@@ -33,6 +33,3 @@ char *host_resolve_path(const char *path) {
     return absolute;
 }
 
-int64_t hostpictures_dir(hs_out out) {
-    return host_copy_config_dir(out, getenv("USERPROFILE"), "/Pictures/gooswan");
-}

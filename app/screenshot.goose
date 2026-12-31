@@ -1,7 +1,9 @@
 // Screenshot saving: the emulated frame as a PNG under a gooswan
-// folder inside the user's Pictures folder (~/Pictures/gooswan on
-// macOS/Linux, %USERPROFILE%\Pictures\gooswan on Windows; Linux
-// honours XDG_PICTURES_DIR). The picture
+// folder inside the user's Pictures folder, resolved through
+// SDL_GetUserFolder(SDL_FOLDER_PICTURES) so a relocated Pictures
+// folder (Windows Known Folder, XDG_PICTURES_DIR on Linux) is
+// honoured. If SDL cannot provide it, shots fall back to a
+// screenshots folder in the configuration directory. The picture
 // is the raw framebuffer in display orientation (vertical games are
 // saved rotated, as shown), scaled by the current integer window scale
 // with nearest-neighbour pixels. The bilinear/smooth filters are GPU
@@ -20,6 +22,7 @@ fn screenshot_dir() -> u8[>..] {
     var path: u8[4096] = [0; 4096];
     let n = hostpictures_dir(path[..]);
     if n > 0 && n < 4096 { dir.append(path[..n]); }
+    if dir.len == 0 && settings_dir.len > 0 { dir = str(settings_dir, "/screenshots"); }
     return dir;
 }
 
