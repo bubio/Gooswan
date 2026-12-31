@@ -16,6 +16,18 @@ sh ./scripts/lint.sh
 sh ./scripts/goose.sh build tools/sst.goose
 sh ./scripts/goose.sh build tools/audio_test.goose
 sh ./scripts/goose.sh build app/gooswan.goose
+# Keep the Go link helper's workspace and caches inside the repo
+# (.cache/) instead of creating ~/go in the user's home directory.
+# Existing GOPATH/GOCACHE/GOMODCACHE settings win.
+case "$(uname -s)" in
+    MINGW*|MSYS*) _go_cache_root="$(pwd -W)/.cache" ;;
+    CYGWIN*) _go_cache_root="$(cygpath -m "$PWD")/.cache" ;;
+    *) _go_cache_root="$PWD/.cache" ;;
+esac
+export GOPATH="${GOPATH:-$_go_cache_root/go}"
+export GOCACHE="${GOCACHE:-$_go_cache_root/go-build}"
+export GOMODCACHE="${GOMODCACHE:-$_go_cache_root/go-mod}"
+unset _go_cache_root
 (
     cd app/link
     case "$(uname -s)" in
