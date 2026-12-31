@@ -61,6 +61,16 @@ int64_t host_file_mtime(hs_in input, hs_out out) {
     return hs_copy(out, text);
 }
 
+/* Local time as "YYYYMMDD-HHMMSS" for screenshot file names. */
+int64_t host_timestamp(hs_out out) {
+    time_t now = time(NULL);
+    struct tm *local = localtime(&now);
+    if (!local) return 0;
+    char text[32];
+    if (strftime(text, sizeof(text), "%Y%m%d-%H%M%S", local) == 0) return 0;
+    return hs_copy(out, text);
+}
+
 bool host_open_directory(hs_in path) {
     /* Percent-encode UTF-8 bytes so #, spaces and non-ASCII paths work. */
     static const char hex[] = "0123456789ABCDEF";

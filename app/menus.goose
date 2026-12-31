@@ -23,7 +23,7 @@ var front_pre_mute:        i64  = 100;
 
 // Measure the same rows that are drawn, in logical pixels using the active font.
 enum FrontAction {
-    None, PickRom, LoadRom, ClearHistory, SaveState, LoadState, OpenSettings,
+    None, PickRom, LoadRom, ClearHistory, SaveState, LoadState, SaveScreenshot, OpenSettings,
     OpenAbout, OpenLink, Quit, TogglePause, Reset, StartBios, ToggleFullscreen,
     OpenBiosDirectory, CloseSettings, OpenRecent,
     SaveStateSlot { value: i64 }, LoadStateSlot { value: i64 },
@@ -196,12 +196,13 @@ fn front_draw_ui() {
     if front_chrome_visible() {
         ui::window_set_bounds(c, "Menu", ui::rect(0.0, 0.0, ww, FRONT_MENU_HEIGHT));
         if ui::begin(c, "Menu", ui::rect(0.0, 0.0, ww, FRONT_MENU_HEIGHT), front_window_flags(ui::WINDOW_NO_SCROLLBAR)) {
-            let file_items: FrontMenuItem[10] = [
+            let file_items: FrontMenuItem[11] = [
                 FrontMenuItem { "Open ROM...", "Ctrl+O", FrontAction.PickRom, !front_dialog && !link_in_room() },
                 FrontMenuItem { "Open Recent...", "", FrontAction.OpenRecent, settings.recent_count > 0 },
                 FrontMenuItem { "", "", FrontAction.None, false },
                 FrontMenuItem { "Save State...", "Ctrl+S", FrontAction.SaveState, front_path.len > 0 && !link_active() },
                 FrontMenuItem { "Load State...", "Ctrl+L", FrontAction.LoadState, front_path.len > 0 && !link_active() },
+                FrontMenuItem { "Save Screenshot", "F12", FrontAction.SaveScreenshot, front_loaded },
                 FrontMenuItem { "", "", FrontAction.None, false },
                 FrontMenuItem { "Settings...", "Ctrl+,", FrontAction.OpenSettings, true },
                 FrontMenuItem { "About Gooswan...", "", FrontAction.OpenAbout, true },
@@ -569,6 +570,7 @@ fn front_do_action() {
         ClearHistory => { settings.recent_count = 0; settings_save(); },
         SaveState => front_open_states(true),
         LoadState => front_open_states(false),
+        SaveScreenshot => front_save_screenshot(),
         SaveStateSlot slot => front_save_state(slot.value),
         LoadStateSlot slot => front_load_state(slot.value),
         OpenSettings => front_open_settings(),

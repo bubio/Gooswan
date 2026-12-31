@@ -67,6 +67,7 @@ fn front_shortcuts() {
         else if hostwindow_is_fullscreen() { front_toggle_fullscreen(); }
     }
     if gfx::key_pressed("F11") { front_toggle_fullscreen(); }
+    if gfx::key_pressed("F12") { front_save_screenshot(); }
     // Settings, About and the slot picker are unusable without the menu
     // bar: close them if the window shrinks below x2.
     front_close_undersized_dialogs(front_chrome_visible());

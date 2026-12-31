@@ -11,6 +11,7 @@ import link;
 import video;
 import window;
 import saves;
+import screenshot;
 import settings;
 import menus;
 import selftest;

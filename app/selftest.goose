@@ -67,6 +67,7 @@ fn frontend_test() {
     settings_writable = false;
     frontend_check("protected config not overwritten", !settings_save());
     frontend_bios_eeprom_test();
+    frontend_screenshot_test();
     delete_file(config_path("settings.toml")); delete_dir(settings_dir);
     print("frontend_test: ", frontend_pass, " passed, ", frontend_fail, " failed");
     if frontend_fail > 0 { exit(1); }
@@ -224,6 +225,87 @@ fn frontend_bios_eeprom_test() {
     delete_file(save_path(rom_path, core::SAVE_INTERNAL_EEPROM)); delete_dir(config_path("saves"));
     for kind in 1..4 { settings.bios = kind; delete_file(front_bios_path()); delete_file(bios_eeprom_path(kind)); }
     delete_dir(config_path("bios"));
+}
+
+// Screenshot PNG: synthetic frame -> header, dimensions, stored-block
+// scanlines and chunk CRCs; then a rotated save through the real path.
+fn frontend_png_be32(data: const u8[:], at: i64) -> i64 {
+    let b0: i64 = data[at];
+    let b1: i64 = data[at + 1];
+    let b2: i64 = data[at + 2];
+    let b3: i64 = data[at + 3];
+    return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+}
+fn frontend_png_scanlines(png: const u8[:], width: i64, height: i64) -> u8[>..] {
+    var idat: u8[>..] = [];
+    var at:   i64     = 8;
+    var dims_ok = false;
+    while at + 12 <= png.len {
+        let length = frontend_png_be32(png, at);
+        let kind = png[at + 4..at + 8];
+        if kind == "IHDR" {
+            dims_ok = frontend_png_be32(png, at + 8) == width && frontend_png_be32(png, at + 12) == height && png[at + 16] == 8 && png[at + 17] == 2;
+        }
+        if kind == "IDAT" { idat.append(png[at + 8..at + 8 + length]); }
+        if png_crc32(png[at + 4..at + 8 + length]) != frontend_png_be32(png, at + 8 + length) { return []; }
+        at += 12 + length;
+        if kind == "IEND" { break; }
+    }
+    if !dims_ok || idat.len < 6 || idat[0] != 0x78 { return []; }
+    var raw: u8[>..] = [];
+    var pos: i64     = 2;
+    while pos + 5 <= idat.len {
+        let last = idat[pos] & 1;
+        let len_lo:  i64 = idat[pos + 1];
+        let len_hi:  i64 = idat[pos + 2];
+        let nlen_lo: i64 = idat[pos + 3];
+        let nlen_hi: i64 = idat[pos + 4];
+        let chunk_len = len_lo | (len_hi << 8);
+        if chunk_len != ((nlen_lo | (nlen_hi << 8)) ^ 0xFFFF) { return []; }
+        raw.append(idat[pos + 5..pos + 5 + chunk_len]);
+        pos += 5 + chunk_len;
+        if last == 1 { break; }
+    }
+    var adler_a: i64 = 1;
+    var adler_b: i64 = 0;
+    for b in raw {
+        adler_a = (adler_a + b) % 65521;
+        adler_b = (adler_b + adler_a) % 65521;
+    }
+    if pos + 4 != idat.len || frontend_png_be32(idat[..], pos) != ((adler_b << 16) | adler_a) { return []; }
+    return raw;
+}
+fn frontend_screenshot_test() {
+    // 2x2 frame, distinct corners, scaled 3x to 6x6.
+    let rgb: u8[12] = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    let png = screenshot_png(rgb[..], 2, 2, 3);
+    let signature: u8[8] = [137, 80, 78, 71, 13, 10, 26, 10];
+    frontend_check("screenshot PNG signature", png.len > 8 && png[..8] == signature[..]);
+    let raw = frontend_png_scanlines(png[..], 6, 6);
+    frontend_check("screenshot PNG dimensions and CRC", raw.len == 6 * (1 + 18));
+    // Row 0: three red then three green; row 5: three blue then white.
+    frontend_check("screenshot PNG pixels", raw.len == 114 && raw[0] == 0 && raw[1] == 255 && raw[2] == 0 && raw[10] == 0 && raw[11] == 255 && raw[95] == 0 && raw[98] == 255 && raw[104] == 255 && raw[113] == 255);
+    front_label = str("My Game (Japan).wsc");
+    frontend_check("screenshot stem sanitized", screenshot_stem() == "My_Game__Japan_");
+    // Rotated save through the real path into the isolated config dir.
+    front_loaded = true;
+    settings.rotation = 2;
+    settings.scale = 2;
+    front_save_screenshot();
+    let prefix = "Screenshot saved: ";
+    frontend_check("screenshot save reported", front_message.len > prefix.len && front_message[..prefix.len] == prefix);
+    let saved_name = str(front_message[prefix.len..]);
+    var saved: u8[>..] = [];
+    let saved_path = config_path(str("screenshots/", saved_name));
+    frontend_check("screenshot file written", read_file(saved_path, saved));
+    let saved_raw = frontend_png_scanlines(saved[..], core::SCREEN_H * 2, core::SCREEN_W * 2);
+    frontend_check("screenshot rotated dimensions", saved_raw.len == core::SCREEN_W * 2 * (1 + core::SCREEN_H * 2 * 3));
+    print("screenshot_test: png_bytes=", saved.len, " size=", core::SCREEN_H * 2, "x", core::SCREEN_W * 2);
+    delete_file(saved_path);
+    delete_dir(config_path("screenshots"));
+    front_loaded = false;
+    settings.rotation = 0;
+    settings.scale = 3;
 }
 
 // Native or headless UI integration smoke. Run with an isolated
