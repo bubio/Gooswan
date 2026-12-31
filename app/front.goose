@@ -60,6 +60,7 @@ fn front_audio_pump() {
 }
 
 fn front_run_frames(max_frames: i64) -> i64 {
+    if rewind_held() { return 0; }
     if front_paused || front_fault || front_dialog || !front_loaded {
         front_resync();
         return 0;
@@ -87,6 +88,7 @@ fn front_run_frames(max_frames: i64) -> i64 {
             break;
         }
         front_audio_pump();
+        rewind_capture();
         link_flush();
         ran += 1;
         front_frames += 1;

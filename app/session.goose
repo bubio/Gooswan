@@ -47,6 +47,7 @@ fn front_boot(image: const u8[:], bios: const u8[:]) -> bool {
     if front_bios_eeprom_loaded { core::save_load(core::SAVE_INTERNAL_EEPROM, internal); }
     core::set_audio(true);
     front_fault = false; front_loaded = true; front_bios_start = 0;
+    rewind_clear();
     return true;
 }
 fn front_load(path: const u8[:]) -> bool { return front_load_rom(path, false); }
@@ -137,5 +138,5 @@ fn front_load_state(slot: i64 = 1) {
     var data: u8[>..] = [];
     if !read_file(front_state_path(slot), data) { front_notify(str("No readable save state in slot ", slot)); return; }
     if !core::load_state_bytes(data) { front_notify("Invalid, damaged or incompatible save state"); return; }
-    front_fault = false; front_bios_start = 0; front_resync(); front_notify(str("State loaded from slot ", slot));
+    front_fault = false; front_bios_start = 0; rewind_clear(); front_resync(); front_notify(str("State loaded from slot ", slot));
 }
