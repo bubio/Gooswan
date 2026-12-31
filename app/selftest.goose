@@ -67,9 +67,39 @@ fn frontend_test() {
     settings_writable = false;
     frontend_check("protected config not overwritten", !settings_save());
     frontend_bios_eeprom_test();
+    frontend_rewind_test();
     delete_file(config_path("settings.toml")); delete_dir(settings_dir);
     print("frontend_test: ", frontend_pass, " passed, ", frontend_fail, " failed");
     if frontend_fail > 0 { exit(1); }
+}
+
+// Rewind round-trip: capture, advance, restore, and compare the whole
+// machine; also checks the byte budget and link-play exclusion.
+fn frontend_rewind_test() {
+    var image: u8[65536] = [0; 65536];
+    image[65520] = 0xEA; image[65524] = 0x40;
+    core::power_on(image[..]);
+    core::set_audio(true);
+    front_loaded = true; rewind_clear();
+    var expected: u8[>..] = [];
+    for n in 40 {
+        core::run_frame(if n % 3 == 0 { core::KEY_A } else { 0 });
+        rewind_since = REWIND_INTERVAL - 1;
+        rewind_capture();
+        if n == 19 { expected = core::save_state_bytes(); }
+    }
+    frontend_check("rewind captured entries", rewind_count == 40);
+    frontend_check("rewind within byte budget", rewind_bytes() > 0 && rewind_bytes() < REWIND_MAX_BYTES);
+    print("rewind_test: entries=", rewind_count, " bytes=", rewind_bytes(), " raw=", expected.len);
+    frontend_check("rewind restore accepted", rewind_restore(19));
+    frontend_check("rewind state matches capture", core::save_state_bytes() == expected);
+    frontend_check("rewind discards future", rewind_count == 20);
+    link_stage = LinkStage.Seated;
+    rewind_since = REWIND_INTERVAL - 1;
+    rewind_capture();
+    frontend_check("rewind disabled during link play", rewind_count == 20);
+    link_stage = LinkStage.Idle;
+    rewind_clear(); front_loaded = false;
 }
 
 // BIOS persistence regressions use the same transition/save routines as the
