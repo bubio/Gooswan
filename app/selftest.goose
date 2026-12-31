@@ -66,8 +66,8 @@ fn frontend_test() {
     frontend_check("canonical UTF8 path", absolute_len > 0 && absolute_len < 4096);
     settings_writable = false;
     frontend_check("protected config not overwritten", !settings_save());
-    frontend_bios_eeprom_test();
     frontend_screenshot_test();
+    frontend_bios_eeprom_test();
     frontend_rewind_test();
     delete_file(config_path("settings.toml")); delete_dir(settings_dir);
     print("frontend_test: ", frontend_pass, " passed, ", frontend_fail, " failed");
