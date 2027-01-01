@@ -42,20 +42,35 @@ fn front_toggle_fullscreen() {
     } else { front_notify("Could not change fullscreen mode"); }
 }
 fn front_open_settings() {
-    link_dialog = false;
+    link_close_dialog();
     front_settings = true; front_capture = -1;
-    front_about = false; front_recent = false; front_close_states(true); front_settings_reopen = true;
+    front_close_about(); front_close_recent(); front_close_states(true); front_settings_reopen = true;
+}
+// Remove a dialog from Nuklear's focus stack immediately; merely omitting
+// it next frame leaves it shown and focused, so the menu bar stays
+// read-only and stops responding. The title-bar X hides the window itself,
+// which is why only button/Esc closes hit this.
+fn front_hide_dialog(name: const u8[:]) {
+    front_ui_recover_input = true;
+    if front_ui.id != 0 {
+        ui::window_show(front_ui, name, ui::HIDDEN);
+        ui::window_set_focus(front_ui, "Menu");
+    }
 }
 fn front_close_settings() {
     front_settings = false; front_capture = -1;
-    front_ui_recover_input = true;
-    if front_ui.id != 0 {
-        // Remove the dialog from Nuklear's focus stack immediately; merely
-        // omitting it next frame can leave the menu marked read-only.
-        ui::window_show(front_ui, "Settings", ui::HIDDEN);
-        ui::window_set_focus(front_ui, "Menu");
-    }
+    front_hide_dialog("Settings");
     settings_save();
+}
+fn front_close_recent() {
+    if !front_recent { return; }
+    front_recent = false;
+    front_hide_dialog("Recent ROMs");
+}
+fn front_close_about() {
+    if !front_about { return; }
+    front_about = false;
+    front_hide_dialog("About Gooswan");
 }
 fn front_pick_rom() {
     if front_dialog { return; }

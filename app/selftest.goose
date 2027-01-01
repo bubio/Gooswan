@@ -512,6 +512,32 @@ fn frontend_dialog_test() {
     frontend_check("File menu reopens after native error", front_menu_open && !front_dialog);
     gfx::inject_mouse(65.0, 36.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     frontend_check("Open ROM can be requested again", front_action == FrontAction.PickRom);
+    front_action = FrontAction.None;
+    gfx::inject_mouse(65.0, 36.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    // Closing Recent ROMs with its Close button (not the title-bar X) must
+    // hand input back to the menu bar.
+    settings_recent("/roms/test.ws");
+    front_open_recent(); frontend_dialog_frame();
+    frontend_check("Recent ROMs opens", front_recent);
+    gfx::inject_mouse(455.0, 390.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(455.0, 390.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    frontend_check("Recent ROMs Close button closes it", !front_recent);
+    frontend_dialog_frame();
+    gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    frontend_check("File menu reopens after Recent Close", front_menu_open);
+    // The About dialog's Close button shares the same close path.
+    front_open_about(); frontend_dialog_frame();
+    frontend_check("About opens", front_about);
+    gfx::inject_mouse(620.0, 450.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(620.0, 450.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    gfx::inject_mouse(336.0, 318.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(336.0, 318.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    frontend_check("About Close button closes it", !front_about);
+    frontend_dialog_frame();
+    gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    frontend_check("File menu reopens after About Close", front_menu_open);
     ui::destroy(front_ui); if front_font_atlas.id != 0 { ui::destroy(front_font_atlas); }
     gfx::close();
     print("dialog_test: ", frontend_pass, " passed, ", frontend_fail, " failed");

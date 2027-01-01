@@ -110,8 +110,14 @@ fn link_flush() {
     }
 }
 
+fn link_close_dialog() {
+    if !link_dialog { return; }
+    link_dialog = false;
+    front_hide_dialog("Swan Revival Link Play");
+}
 fn link_open_dialog() {
-    front_settings = false; front_capture = -1; front_about = false; front_recent = false; front_close_states(true);
+    if front_settings { front_close_settings(); }
+    front_capture = -1; front_close_about(); front_close_recent(); front_close_states(true);
     link_dialog = true; link_reopen = true;
     if link_stage == LinkStage.Idle {
         link_refresh_account();
@@ -204,7 +210,7 @@ fn link_draw_dialog(ww: f32, hh: f32) {
         if link_stage != LinkStage.Idle && ui::button_label(c, "Leave or cancel") { link_end("Left Swan Revival"); }
     }
     ui::end(c);
-    if ui::window_is_hidden(c, "Swan Revival Link Play") { link_dialog = false; }
+    if ui::window_is_hidden(c, "Swan Revival Link Play") { link_close_dialog(); }
 }
 
 // Also run from a relocated app so every package exercises its real worker.
