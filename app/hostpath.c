@@ -8,6 +8,7 @@
 #include "hostpath.h"
 
 extern bool SDL_OpenURL(const char *);
+extern const char *SDL_GetUserFolder(int folder);
 
 int64_t host_copy_config_dir(hs_out out, const char *base, const char *suffix) {
     if (!base || !*base) return 0;
@@ -19,6 +20,23 @@ int64_t host_copy_config_dir(hs_out out, const char *base, const char *suffix) {
     memcpy(path + base_len, suffix, suffix_len + 1);
     int64_t result = hs_copy(out, path);
     free(path);
+    return result;
+}
+
+/* The user's Pictures folder via SDL (Known Folder on Windows, XDG on
+   Linux), with a gooswan subfolder. SDL owns the returned string; it
+   must not be freed. Returns 0 when SDL cannot provide the folder. */
+int64_t hostpictures_dir(hs_out out) {
+    const char *pictures = SDL_GetUserFolder(5); /* SDL_FOLDER_PICTURES */
+    if (!pictures || !*pictures) return 0;
+    size_t len = strlen(pictures);
+    while (len > 1 && (pictures[len - 1] == '/' || pictures[len - 1] == '\\')) len--;
+    char *base = malloc(len + 1);
+    if (!base) return 0;
+    memcpy(base, pictures, len);
+    base[len] = '\0';
+    int64_t result = host_copy_config_dir(out, base, "/gooswan");
+    free(base);
     return result;
 }
 
@@ -58,6 +76,16 @@ int64_t host_file_mtime(hs_in input, hs_out out) {
     if (!local) return 0;
     char text[32];
     if (strftime(text, sizeof(text), "%Y-%m-%d %H:%M", local) == 0) return 0;
+    return hs_copy(out, text);
+}
+
+/* Local time as "YYYYMMDD-HHMMSS" for screenshot file names. */
+int64_t host_timestamp(hs_out out) {
+    time_t now = time(NULL);
+    struct tm *local = localtime(&now);
+    if (!local) return 0;
+    char text[32];
+    if (strftime(text, sizeof(text), "%Y%m%d-%H%M%S", local) == 0) return 0;
     return hs_copy(out, text);
 }
 

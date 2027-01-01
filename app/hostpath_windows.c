@@ -32,3 +32,4 @@ char *host_resolve_path(const char *path) {
     free(resolved);
     return absolute;
 }
+

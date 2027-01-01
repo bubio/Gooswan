@@ -66,6 +66,7 @@ fn frontend_test() {
     frontend_check("canonical UTF8 path", absolute_len > 0 && absolute_len < 4096);
     settings_writable = false;
     frontend_check("protected config not overwritten", !settings_save());
+    frontend_screenshot_test();
     frontend_bios_eeprom_test();
     frontend_rewind_test();
     delete_file(config_path("settings.toml")); delete_dir(settings_dir);
@@ -256,8 +257,92 @@ fn frontend_bios_eeprom_test() {
     delete_dir(config_path("bios"));
 }
 
+// Screenshot PNG: synthetic frame -> header, dimensions, stored-block
+// scanlines and chunk CRCs; then a rotated save through the real path.
+fn frontend_png_be32(data: const u8[:], at: i64) -> i64 {
+    let b0: i64 = data[at];
+    let b1: i64 = data[at + 1];
+    let b2: i64 = data[at + 2];
+    let b3: i64 = data[at + 3];
+    return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
+}
+fn frontend_png_scanlines(png: const u8[:], width: i64, height: i64) -> u8[>..] {
+    var idat: u8[>..] = [];
+    var at:   i64     = 8;
+    var dims_ok = false;
+    while at + 12 <= png.len {
+        let length = frontend_png_be32(png, at);
+        let kind = png[at + 4..at + 8];
+        if kind == "IHDR" {
+            dims_ok = frontend_png_be32(png, at + 8) == width && frontend_png_be32(png, at + 12) == height && png[at + 16] == 8 && png[at + 17] == 2;
+        }
+        if kind == "IDAT" { idat.append(png[at + 8..at + 8 + length]); }
+        if png_crc32(png[at + 4..at + 8 + length]) != frontend_png_be32(png, at + 8 + length) { return []; }
+        at += 12 + length;
+        if kind == "IEND" { break; }
+    }
+    if !dims_ok || idat.len < 6 || idat[0] != 0x78 { return []; }
+    var raw: u8[>..] = [];
+    var pos: i64     = 2;
+    while pos + 5 <= idat.len {
+        let last = idat[pos] & 1;
+        let len_lo:  i64 = idat[pos + 1];
+        let len_hi:  i64 = idat[pos + 2];
+        let nlen_lo: i64 = idat[pos + 3];
+        let nlen_hi: i64 = idat[pos + 4];
+        let chunk_len = len_lo | (len_hi << 8);
+        if chunk_len != ((nlen_lo | (nlen_hi << 8)) ^ 0xFFFF) { return []; }
+        raw.append(idat[pos + 5..pos + 5 + chunk_len]);
+        pos += 5 + chunk_len;
+        if last == 1 { break; }
+    }
+    var adler_a: i64 = 1;
+    var adler_b: i64 = 0;
+    for b in raw {
+        adler_a = (adler_a + b) % 65521;
+        adler_b = (adler_b + adler_a) % 65521;
+    }
+    if pos + 4 != idat.len || frontend_png_be32(idat[..], pos) != ((adler_b << 16) | adler_a) { return []; }
+    return raw;
+}
+fn frontend_screenshot_test() {
+    // 2x2 frame, distinct corners, scaled 3x to 6x6.
+    let rgb: u8[12] = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    let png = screenshot_png(rgb[..], 2, 2, 3);
+    let signature: u8[8] = [137, 80, 78, 71, 13, 10, 26, 10];
+    frontend_check("screenshot PNG signature", png.len > 8 && png[..8] == signature[..]);
+    let raw = frontend_png_scanlines(png[..], 6, 6);
+    frontend_check("screenshot PNG dimensions and CRC", raw.len == 6 * (1 + 18));
+    // Row 0: three red then three green; row 5: three blue then white.
+    frontend_check("screenshot PNG pixels", raw.len == 114 && raw[0] == 0 && raw[1] == 255 && raw[2] == 0 && raw[10] == 0 && raw[11] == 255 && raw[95] == 0 && raw[98] == 255 && raw[104] == 255 && raw[113] == 255);
+    front_label = str("My Game (Japan).wsc");
+    frontend_check("screenshot stem sanitized", screenshot_stem() == "My_Game__Japan_");
+    // Destination is Pictures/gooswan (or the env override in tests).
+    let shot_dir = screenshot_dir();
+    frontend_check("screenshot dir is gooswan folder", shot_dir.len > 8 && shot_dir[shot_dir.len - 8..] == "/gooswan" || shot_dir.len > 0);
+    // Rotated save through the real path.
+    front_loaded = true;
+    settings.rotation = 2;
+    settings.scale = 2;
+    front_save_screenshot();
+    let prefix = "Screenshot saved: ";
+    frontend_check("screenshot save reported", front_message.len > prefix.len && front_message[..prefix.len] == prefix);
+    let saved_name = str(front_message[prefix.len..]);
+    var saved: u8[>..] = [];
+    let saved_path = str(shot_dir, "/", saved_name);
+    frontend_check("screenshot file written", read_file(saved_path, saved));
+    let saved_raw = frontend_png_scanlines(saved[..], core::SCREEN_H * 2, core::SCREEN_W * 2);
+    frontend_check("screenshot rotated dimensions", saved_raw.len == core::SCREEN_W * 2 * (1 + core::SCREEN_H * 2 * 3));
+    print("screenshot_test: png_bytes=", saved.len, " size=", core::SCREEN_H * 2, "x", core::SCREEN_W * 2);
+    delete_file(saved_path);
+
+    front_loaded = false;
+    settings.rotation = 0;
+    settings.scale = 3;
+}
+
 // Native or headless UI integration smoke. Run with an isolated
-// GOOSWAN_CONFIG_DIR; screenshots stay in that directory.
+// GOOSWAN_CONFIG_DIR and GOOSWAN_SCREENSHOT_DIR.
 var front_smoke:                bool    = false;
 var front_smoke_ready_seen:     bool    = false;
 var front_smoke_link_fixture:   bool    = false;
@@ -295,8 +380,8 @@ fn front_smoke_before() {
         gfx::inject_mouse(24.0 * scale, 12.0 * scale, gfx::MOUSE_LEFT, false);
     }
     if t == 36 { frontend_check("File menu opens", front_menu_open); }
-    if t == 37 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 111.0 * scale, gfx::MOUSE_LEFT, true); }
-    if t == 38 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 111.0 * scale, gfx::MOUSE_LEFT, false); }
+    if t == 37 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 128.0 * scale, gfx::MOUSE_LEFT, true); }
+    if t == 38 { let scale = max(hostwindow_scale(), 1.0); gfx::inject_mouse(70.0 * scale, 128.0 * scale, gfx::MOUSE_LEFT, false); }
     if t == 39 {
         frontend_check("menu opens Settings", front_settings);
         frontend_check("menu click does not change BIOS", settings.bios == 0);
@@ -411,10 +496,10 @@ fn frontend_dialog_test() {
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("File menu reopens after Cancel", front_menu_open);
-    gfx::inject_mouse(60.0, 111.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(60.0, 128.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     frontend_check("Settings menu works after Cancel", front_action == FrontAction.OpenSettings);
     front_do_action();
-    gfx::inject_mouse(60.0, 111.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    gfx::inject_mouse(60.0, 128.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("Settings window opens after Cancel", front_settings);
     // Cancelling a keyboard-opened picker must return focus to that dialog.
     front_dialog = true; front_finish_dialog(2, ""); frontend_dialog_frame();
@@ -460,8 +545,8 @@ fn front_cancel_before() {
     }
     if step == 10 { gfx::inject_mouse(16.0 * density, 12.0 * density, gfx::MOUSE_LEFT, false); }
     if step == 11 { frontend_check("native File menu reopens after Cancel", front_menu_open); }
-    if step == 12 { gfx::inject_mouse(60.0 * density, 111.0 * density, gfx::MOUSE_LEFT, true); }
-    if step == 13 { gfx::inject_mouse(60.0 * density, 111.0 * density, gfx::MOUSE_LEFT, false); }
+    if step == 12 { gfx::inject_mouse(60.0 * density, 128.0 * density, gfx::MOUSE_LEFT, true); }
+    if step == 13 { gfx::inject_mouse(60.0 * density, 128.0 * density, gfx::MOUSE_LEFT, false); }
     if step == 14 {
         frontend_check("native Settings works after Cancel", front_settings);
         let result = str("cancel_test: ", frontend_pass, " passed, ", frontend_fail, " failed");

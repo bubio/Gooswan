@@ -53,6 +53,8 @@ The File / Emu / View menus expose ROM history, save/load state, settings, pause
 
 The status bar shows the ROM name, its state (paused / stopped), the model (Mono, Color, or Crystal when booted through the SwanCrystal BIOS), and FPS.
 
+F12 (or File > Save Screenshot) saves the current frame as a PNG under a `gooswan` folder in your Pictures folder (resolved through SDL, so a relocated Pictures folder is honoured; if SDL cannot provide it, shots go to a `screenshots` folder in the configuration directory), named after the ROM and the local date and time. The shot is the raw frame in display orientation (vertical games are saved rotated) at the current integer window scale with nearest-neighbour pixels; the bilinear/smooth filters are not baked in.
+
 ### Appearance
 
 **Settings > A/V > Theme** selects System, Light or Dark (default Dark) and one of five accent colors (blue, yellow, red, indigo, pink).
