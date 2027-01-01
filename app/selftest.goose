@@ -69,6 +69,7 @@ fn frontend_test() {
     frontend_screenshot_test();
     frontend_bios_eeprom_test();
     frontend_rewind_test();
+    frontend_fast_forward_test();
     delete_file(config_path("settings.toml")); delete_dir(settings_dir);
     print("frontend_test: ", frontend_pass, " passed, ", frontend_fail, " failed");
     if frontend_fail > 0 { exit(1); }
@@ -101,6 +102,34 @@ fn frontend_rewind_test() {
     frontend_check("rewind disabled during link play", rewind_count == 20);
     link_stage = LinkStage.Idle;
     rewind_clear(); front_loaded = false;
+}
+
+// Fast-forward: half frame period, muted audio, disabled in link play.
+fn frontend_fast_forward_test() {
+    var image: u8[65536] = [0; 65536];
+    image[65520] = 0xEA; image[65524] = 0x40;
+    core::power_on(image[..]);
+    core::set_audio(true);
+    front_loaded = true; front_paused = false; front_fault = false;
+    front_ff_toggle = false; front_ff_active = false; rewind_clear();
+    frontend_check("fast-forward off by default", !front_fast_forward());
+    frontend_check("fast-forward period is half", front_frame_period(true) * 2.0 == front_frame_period(false));
+    front_toggle_fast_forward();
+    frontend_check("fast-forward toggle on", front_ff_toggle && front_fast_forward());
+    front_run_frames(0);
+    front_next_t = 0.0;
+    let frames_before = front_frames;
+    frontend_check("fast-forward runs frames", front_run_frames(0) >= 1 && front_frames > frames_before);
+    frontend_check("fast-forward discards audio", core::audio_len() == 0);
+    frontend_check("fast-forward keeps rewind capturing", rewind_since > 0 || rewind_count > 0);
+    link_stage = LinkStage.Seated;
+    frontend_check("fast-forward disabled during link play", !front_fast_forward());
+    front_toggle_fast_forward();
+    frontend_check("fast-forward toggle blocked during link play", front_ff_toggle);
+    link_stage = LinkStage.Idle;
+    front_toggle_fast_forward();
+    frontend_check("fast-forward toggle off", !front_ff_toggle && !front_fast_forward());
+    front_ff_active = false; rewind_clear(); front_loaded = false;
 }
 
 // BIOS persistence regressions use the same transition/save routines as the
