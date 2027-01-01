@@ -68,6 +68,8 @@ fn front_load_rom_offer(path: const u8[:], for_link: bool, offer_resume: bool) -
     // lands back on the moment the player reopened from; Reset and
     // Start Fresh pass offer_resume=false and must not save, or the
     // data would keep the moment the player just reset away from.
+    // Reopening the ROM already running therefore keeps continuity
+    // instead of restarting it.
     let switching = front_path.len > 0 && new_path != front_path[..];
     if !front_save_media() { return false; }
     if (switching || offer_resume) && !for_link { front_save_resume(); }
