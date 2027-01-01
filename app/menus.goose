@@ -160,15 +160,18 @@ fn front_prepare_dialog(name: const u8[:], bounds: ui::Rect, reopen: bool) {
     if reopen { ui::window_set_bounds(front_ui, name, bounds); ui::window_set_focus(front_ui, name); }
 }
 fn front_open_about() {
-    front_settings = false; front_capture = -1; front_recent = false; front_close_states(true); link_dialog = false;
+    if front_settings { front_close_settings(); }
+    front_capture = -1; front_close_recent(); front_close_states(true); link_close_dialog();
     front_about = true; front_about_reopen = true;
 }
 fn front_open_recent() {
-    front_settings = false; front_capture = -1; front_about = false; front_close_states(true); link_dialog = false;
+    if front_settings { front_close_settings(); }
+    front_capture = -1; front_close_about(); front_close_states(true); link_close_dialog();
     front_recent = true; front_recent_reopen = true;
 }
 fn front_open_states(saving: bool) {
-    front_settings = false; front_capture = -1; front_about = false; front_recent = false; link_dialog = false;
+    if front_settings { front_close_settings(); }
+    front_capture = -1; front_close_about(); front_close_recent(); link_close_dialog(); front_close_states(true);
     front_states = true; front_states_reopen = true; front_states_saving = saving;
     // Opening the picker pauses like the user's own Pause, remembering
     // whether it did so: saving, loading or closing the picker yourself
@@ -180,6 +183,7 @@ fn front_close_states(resume: bool) {
     // Only the picker's own pause is undone, and only on a user close:
     // shrinking below x2 closes it without resuming.
     if resume && front_states && front_states_paused && front_paused { front_paused = false; front_resync(); }
+    if front_states { front_hide_dialog(if front_states_saving { "Save State" } else { "Load State" }); }
     front_states = false;
     front_states_paused = false;
 }
@@ -492,15 +496,15 @@ fn front_draw_recent(ww: f32, hh: f32) {
         if ui::group_begin(c, "RecentList", 0) {
             ui::layout_row_dynamic(c, 26.0, 1);
             for i in settings.recent_count {
-                if ui::button_label(c, front_basename(settings.recent[i].bytes[..settings.recent[i].len])) { front_open_path = str(settings.recent[i].bytes[..settings.recent[i].len]); front_action = FrontAction.LoadRom; front_recent = false; }
+                if ui::button_label(c, front_basename(settings.recent[i].bytes[..settings.recent[i].len])) { front_open_path = str(settings.recent[i].bytes[..settings.recent[i].len]); front_action = FrontAction.LoadRom; front_close_recent(); }
             }
             ui::group_end(c);
         }
         ui::layout_row_dynamic(c, 26.0, 2);
         if ui::button_label(c, "Clear History") { front_action = FrontAction.ClearHistory; }
-        if ui::button_label(c, "Close") { front_recent = false; }
+        if ui::button_label(c, "Close") { front_close_recent(); }
     }
-    ui::end(c); if ui::window_is_hidden(c, "Recent ROMs") { front_recent = false; }
+    ui::end(c); if ui::window_is_hidden(c, "Recent ROMs") { front_close_recent(); }
 }
 fn front_draw_states(ww: f32, hh: f32) {
     let c = front_ui; let w = min(360.0, ww - 16.0); let h = min(354.0, hh - 64.0);
@@ -555,9 +559,9 @@ fn front_draw_about(ww: f32, hh: f32) {
         ui::label(c, "WonderSwan / WonderSwan Color", ui::TEXT_CENTERED);
         ui::label_colored(c, "Goose / SDL3 / Nuklear", ui::TEXT_CENTERED, UI_MUTED);
         ui::label_colored(c, "Reference: Swanium", ui::TEXT_CENTERED, UI_MUTED);
-        front_gap(8.0); ui::layout_row_dynamic(c, 26.0, 1); if ui::button_label(c, "Close") { front_about = false; }
+        front_gap(8.0); ui::layout_row_dynamic(c, 26.0, 1); if ui::button_label(c, "Close") { front_close_about(); }
     }
-    ui::end(c); if ui::window_is_hidden(c, "About Gooswan") { front_about = false; }
+    ui::end(c); if ui::window_is_hidden(c, "About Gooswan") { front_close_about(); }
 }
 fn front_do_action() {
     let action = front_action;

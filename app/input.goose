@@ -35,7 +35,7 @@ fn front_keys() -> i64 {
 fn front_close_undersized_dialogs(chrome_visible: bool) {
     if chrome_visible { return; }
     if front_settings { front_close_settings(); }
-    front_about = false;
+    front_close_about();
     front_close_states(false);
 }
 fn front_shortcuts() {
@@ -60,10 +60,10 @@ fn front_shortcuts() {
     if front_dialog { return; }
     if gfx::key_pressed("Escape") {
         if front_settings { front_close_settings(); }
-        else if front_about { front_about = false; }
-        else if front_recent { front_recent = false; }
+        else if front_about { front_close_about(); }
+        else if front_recent { front_close_recent(); }
         else if front_states { front_close_states(true); }
-        else if link_dialog { link_dialog = false; }
+        else if link_dialog { link_close_dialog(); }
         else if hostwindow_is_fullscreen() { front_toggle_fullscreen(); }
     }
     if gfx::key_pressed("F11") { front_toggle_fullscreen(); }
