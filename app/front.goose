@@ -231,6 +231,7 @@ fn front_main() {
         if bad != 0 || front_fault { front_save_media(); hostaudio_close(); exit(1); }
     }
     hostlink_stop();
+    front_save_resume();
     front_save_media(); settings_save();
     hostaudio_close(); hostplatform_close(); ui::destroy(front_ui);
     if front_font_atlas.id != 0 { ui::destroy(front_font_atlas); }

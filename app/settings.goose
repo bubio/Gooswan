@@ -37,6 +37,7 @@ struct Settings {
     theme:          i64         = 2,
     accent:         i64         = 0,
     rotate_input:   bool        = true,
+    resume:         bool        = true,
     bios:           i64         = 0,
     recent:         AppText[10] = [default<AppText>(); 10],
     recent_count:   i64         = 0,
@@ -80,6 +81,7 @@ fn settings_parse(source: const u8[:]) -> bool {
     settings.theme = clamp(hostconfig_int("", "theme", settings.theme), 0, 2);
     settings.accent = clamp(hostconfig_int("", "accent", settings.accent), 0, 4);
     settings.rotate_input = hostconfig_bool("", "rotate_input_with_screen", settings.rotate_input);
+    settings.resume = hostconfig_bool("", "resume", settings.resume);
     settings.bios = clamp(hostconfig_int("", "bios", settings.bios), 0, 3);
     for i in 10 {
         var name = default<AppText>();
@@ -102,7 +104,7 @@ fn settings_encode() -> u8[>..] {
     var out = str("# Gooswan settings. Filter: 0=nearest, 1=bilinear, 2=smooth. BIOS: 0=direct, 1=WS, 2=WSC, 3=Crystal. Theme: 0=system, 1=light, 2=dark. Accent: 0=blue, 1=yellow, 2=red, 3=indigo, 4=pink.\n",
         "scale = ", settings.scale, "\nvolume = ", settings.volume,
         "\nfullscreen = ", settings.fullscreen, "\nrotation = ", settings.rotation,
-        "\nfilter = ", settings.filter, "\nbilinear = ", settings.filter == 1, "\nenhanced_audio = ", settings.enhanced_audio, "\ntheme = ", settings.theme, "\naccent = ", settings.accent, "\nrotate_input_with_screen = ", settings.rotate_input,
+        "\nfilter = ", settings.filter, "\nbilinear = ", settings.filter == 1, "\nenhanced_audio = ", settings.enhanced_audio, "\ntheme = ", settings.theme, "\naccent = ", settings.accent, "\nrotate_input_with_screen = ", settings.rotate_input, "\nresume = ", settings.resume,
         "\nbios = ", settings.bios, "\nrecent_files = [");
     for i in settings.recent_count {
         if i > 0 { out.append(", "); }

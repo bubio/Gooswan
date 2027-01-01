@@ -5,14 +5,14 @@ fn frontend_check(name: const u8[:], ok: bool) {
 }
 fn frontend_test() {
     settings_defaults();
-    frontend_check("defaults", settings.scale == 3 && settings.volume == 100 && settings.rotate_input && settings.pads[9] == 1 && settings.enhanced_audio);
+    frontend_check("defaults", settings.scale == 3 && settings.volume == 100 && settings.rotate_input && settings.pads[9] == 1 && settings.enhanced_audio && settings.resume);
     settings.scale = 4; settings.volume = 27; settings.rotation = 2;
-    settings.filter = 2; settings.fullscreen = true; settings.bios = 3; settings.enhanced_audio = false;
+    settings.filter = 2; settings.fullscreen = true; settings.bios = 3; settings.enhanced_audio = false; settings.resume = false;
     settings.keys[9] = app_text("Left Shift"); settings.pads[0] = 3;
     settings_recent("/roms/日本語/quote\"and\\slash.wsc");
     let encoded = settings_encode();
     frontend_check("TOML roundtrip parses", settings_parse(encoded));
-    frontend_check("TOML roundtrip values", settings.scale == 4 && settings.volume == 27 && settings.rotation == 2 && settings.filter == 2 && settings.fullscreen && settings.bios == 3 && !settings.enhanced_audio);
+    frontend_check("TOML roundtrip values", settings.scale == 4 && settings.volume == 27 && settings.rotation == 2 && settings.filter == 2 && settings.fullscreen && settings.bios == 3 && !settings.enhanced_audio && !settings.resume);
     frontend_check("TOML UTF8 and escapes", settings.recent[0].bytes[..settings.recent[0].len] == "/roms/日本語/quote\"and\\slash.wsc");
     frontend_check("TOML binding persistence", settings.keys[9].bytes[..settings.keys[9].len] == "Left Shift" && settings.pads[0] == 3);
     frontend_check("legacy bilinear parses", settings_parse("bilinear = true\n") && settings.filter == 1);
@@ -70,6 +70,7 @@ fn frontend_test() {
     frontend_bios_eeprom_test();
     frontend_rewind_test();
     frontend_fast_forward_test();
+    frontend_resume_test();
     delete_file(config_path("settings.toml")); delete_dir(settings_dir);
     print("frontend_test: ", frontend_pass, " passed, ", frontend_fail, " failed");
     if frontend_fail > 0 { exit(1); }
@@ -132,6 +133,42 @@ fn frontend_fast_forward_test() {
     front_ff_active = false; rewind_clear(); front_loaded = false;
 }
 
+// Resume: per-ROM autosave written and restored without asking,
+// damaged data dropped, and both directions off when disabled or in
+// link play. Uses the isolated settings_dir from frontend_test.
+fn frontend_resume_test() {
+    var image: u8[65536] = [0; 65536];
+    image[65520] = 0xEA; image[65524] = 0x40;
+    core::power_on(image[..]);
+    core::set_audio(true);
+    front_loaded = true; front_fault = false;
+    front_path = str("/roms/resume-test.ws");
+    settings.resume = true;
+    delete_file(front_resume_path());
+    for n in 20 { core::run_frame(if n % 3 == 0 { core::KEY_A } else { 0 }); }
+    let expected = core::save_state_bytes();
+    frontend_check("resume saves", front_save_resume() && front_resume_exists());
+    core::power_on(image[..]);
+    rewind_since = REWIND_INTERVAL - 1; rewind_capture();
+    frontend_check("resume history present before restore", rewind_count > 0);
+    front_restore_resume();
+    frontend_check("resume restores state", core::save_state_bytes() == expected);
+    frontend_check("resume clears rewind history", rewind_count == 0);
+    frontend_check("resume keeps file after restore", front_resume_exists());
+    write_file(front_resume_path(), "not a state");
+    core::power_on(image[..]);
+    front_restore_resume();
+    frontend_check("damaged resume dropped", !front_resume_exists());
+    settings.resume = false;
+    frontend_check("resume off saves nothing", front_save_resume() && !front_resume_exists());
+    settings.resume = true;
+    link_stage = LinkStage.Seated;
+    frontend_check("resume disabled during link play", front_save_resume() && !front_resume_exists());
+    link_stage = LinkStage.Idle;
+    delete_file(front_resume_path()); delete_dir(config_path("states"));
+    front_path = []; rewind_clear(); front_loaded = false;
+}
+
 // BIOS persistence regressions use the same transition/save routines as the
 // GUI, without opening a window or touching the user's ROM/BIOS files.
 fn frontend_set_internal(value: u8) {
@@ -150,6 +187,9 @@ fn frontend_saved_internal_is(path: const u8[:], value: u8) -> bool {
     return read_file(path, data) && data[..] == expected[..];
 }
 fn frontend_bios_eeprom_test() {
+    // Resume would restore older machines over these EEPROM fixtures
+    // on every reload; it has its own test below.
+    settings.resume = false;
     front_loaded = false; front_path = []; front_bios_kind = 0;
     frontend_check("create isolated BIOS directory", app_mkdirs(config_path("bios")));
     var bios: u8[4096] = [0; 4096]; bios[4080] = 0xF4;
