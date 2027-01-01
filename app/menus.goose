@@ -405,7 +405,7 @@ fn front_rom_settings() {
         front_note(boot_note);
         ui::group_end(c);
     }
-    let resume_note: const u8[:] = "On exit or switching ROMs, Gooswan saves where you are for each game and resumes there when you open it again. Reset starts from the beginning.";
+    let resume_note: const u8[:] = "On exit or switching ROMs, Gooswan saves where you are for each game. Launching Gooswan reopens the last game where you left off, and opening any game again resumes it too. Reset starts from the beginning.";
     if front_box("ResumeBox", "Resume", 62.0 + front_note_height(resume_note, front_set_w - 70.0)) {
         ui::layout_row_dynamic(c, 22.0, 1);
         if ui::checkbox_label(c, "Resume where you left off", settings.resume) { settings_save(); }
@@ -580,7 +580,7 @@ fn front_do_action() {
         None => {},
         PickRom => front_pick_rom(),
         LoadRom => { let path = str(front_open_path); front_load(path); },
-        ClearHistory => { settings.recent_count = 0; settings_save(); },
+        ClearHistory => { settings.recent_count = 0; settings_clear_last_rom(); settings_save(); },
         SaveState => front_open_states(true),
         LoadState => front_open_states(false),
         SaveScreenshot => front_save_screenshot(),

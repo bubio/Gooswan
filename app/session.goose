@@ -87,7 +87,9 @@ fn front_load_rom_offer(path: const u8[:], for_link: bool, offer_resume: bool) -
     load_saves(front_path, !front_bios_eeprom_loaded); sync_rtc_to_host();
     // A portrait footer selects the default; explicit orientation remains selectable.
     settings.rotation = if core::is_vertical() { 2 } else { 0 };
-    settings_recent(front_path); settings_save();
+    settings_recent(front_path);
+    if !for_link && !front_smoke && !front_check { settings_set_last_rom(front_path); }
+    settings_save();
     gfx::set_title(str("Gooswan - ", front_label));
     front_resize(); front_resync();
     if offer_resume && !for_link { front_restore_resume(); }
@@ -111,6 +113,9 @@ fn front_boot_bios(open_settings: bool) {
     if !front_boot(image[..], bios[..]) { return; }
     if link_in_room() { link_end("Left Swan Revival"); }
     front_path = [];
+    // Ending the session in the BIOS means the next launch should not
+    // reopen the previous game.
+    if !front_smoke && !front_check { settings_clear_last_rom(); settings_save(); }
     // Like Swanium, hold Start briefly to enter the console settings.
     front_bios_start = if open_settings { 12 } else { 0 };
     front_label = str(if open_settings { "BIOS Settings" } else { "BIOS" });
@@ -198,4 +203,19 @@ fn front_start_fresh() {
     delete_file(front_resume_path());
     let path = str(front_path);
     front_load_rom_offer(path, false, false);
+}
+// Launching the app reopens the ROM the last session ended in, and
+// front_load restores its resume data, so the app starts where it was
+// quit. A ROM named on the command line takes priority and never
+// reaches here. A missing file (moved ROM, unmounted drive) keeps the
+// record and falls back to the welcome screen; a file that exists but
+// cannot load is dropped from the record so it does not fail on every
+// launch.
+fn front_open_last_rom() -> bool {
+    if !settings.resume || front_check || front_smoke || front_cancel_live { return false; }
+    let path = settings_last_rom();
+    if path.len == 0 || !file_exists(path) { return false; }
+    if front_load(path) { return true; }
+    settings_clear_last_rom(); settings_save();
+    return false;
 }

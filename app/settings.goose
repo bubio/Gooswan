@@ -38,6 +38,8 @@ struct Settings {
     accent:         i64         = 0,
     rotate_input:   bool        = true,
     resume:         bool        = true,
+    last_rom:       AppText     = default<AppText>(),
+    has_last_rom:   bool        = false,
     bios:           i64         = 0,
     recent:         AppText[10] = [default<AppText>(); 10],
     recent_count:   i64         = 0,
@@ -82,6 +84,12 @@ fn settings_parse(source: const u8[:]) -> bool {
     settings.accent = clamp(hostconfig_int("", "accent", settings.accent), 0, 4);
     settings.rotate_input = hostconfig_bool("", "rotate_input_with_screen", settings.rotate_input);
     settings.resume = hostconfig_bool("", "resume", settings.resume);
+    var last = default<AppText>();
+    let last_n = hostconfig_string("", "last_rom", -1, last.bytes[..]);
+    if last_n >= 0 {
+        settings.has_last_rom = true;
+        if last_n <= 4096 { last.len = last_n; settings.last_rom = last; }
+    }
     settings.bios = clamp(hostconfig_int("", "bios", settings.bios), 0, 3);
     for i in 10 {
         var name = default<AppText>();
@@ -105,7 +113,9 @@ fn settings_encode() -> u8[>..] {
         "scale = ", settings.scale, "\nvolume = ", settings.volume,
         "\nfullscreen = ", settings.fullscreen, "\nrotation = ", settings.rotation,
         "\nfilter = ", settings.filter, "\nbilinear = ", settings.filter == 1, "\nenhanced_audio = ", settings.enhanced_audio, "\ntheme = ", settings.theme, "\naccent = ", settings.accent, "\nrotate_input_with_screen = ", settings.rotate_input, "\nresume = ", settings.resume,
-        "\nbios = ", settings.bios, "\nrecent_files = [");
+        "\nlast_rom = ");
+    toml_quote(out, settings.last_rom.bytes[..settings.last_rom.len]);
+    out.append(str("\nbios = ", settings.bios, "\nrecent_files = ["));
     for i in settings.recent_count {
         if i > 0 { out.append(", "); }
         toml_quote(out, settings.recent[i].bytes[..settings.recent[i].len]);
@@ -154,4 +164,20 @@ fn settings_recent(path: const u8[:]) {
     while i > 0 { settings.recent[i] = settings.recent[i - 1]; i -= 1; }
     settings.recent[0] = app_text(path);
     settings.recent_count = min(settings.recent_count + (if at == settings.recent_count { 1 } else { 0 }), 10);
+}
+
+// The ROM to reopen on the next launch, recorded when a ROM loads and
+// cleared when the session ends in the BIOS or the history is cleared,
+// so launching the app returns to the state it was quit in. Settings
+// written before last_rom existed fall back to the most recent ROM.
+fn settings_set_last_rom(path: const u8[:]) {
+    settings.last_rom = app_text(path); settings.has_last_rom = true;
+}
+fn settings_clear_last_rom() {
+    settings.last_rom = default<AppText>(); settings.has_last_rom = true;
+}
+fn settings_last_rom() -> u8[>..] {
+    if settings.has_last_rom { return str(settings.last_rom.bytes[..settings.last_rom.len]); }
+    if settings.recent_count > 0 { return str(settings.recent[0].bytes[..settings.recent[0].len]); }
+    return [];
 }

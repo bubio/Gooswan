@@ -179,6 +179,7 @@ fn front_main() {
         if !write_file(path, image[..]) { print("cannot write smoke fixture"); exit(1); }
         front_smoke_rom_path = str(path);
     } else if argv.len > 1 && !front_cancel_live { front_load(argv[1]); }
+    else if !front_cancel_live { front_open_last_rom(); }
     if settings.fullscreen && !front_check { front_toggle_fullscreen(); }
     if front_check {
         if !front_loaded { exit(1); }

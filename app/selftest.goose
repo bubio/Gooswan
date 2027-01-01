@@ -10,12 +10,15 @@ fn frontend_test() {
     settings.filter = 2; settings.fullscreen = true; settings.bios = 3; settings.enhanced_audio = false; settings.resume = false;
     settings.keys[9] = app_text("Left Shift"); settings.pads[0] = 3;
     settings_recent("/roms/日本語/quote\"and\\slash.wsc");
+    settings_set_last_rom("/roms/日本語/last.wsc");
     let encoded = settings_encode();
     frontend_check("TOML roundtrip parses", settings_parse(encoded));
     frontend_check("TOML roundtrip values", settings.scale == 4 && settings.volume == 27 && settings.rotation == 2 && settings.filter == 2 && settings.fullscreen && settings.bios == 3 && !settings.enhanced_audio && !settings.resume);
     frontend_check("TOML UTF8 and escapes", settings.recent[0].bytes[..settings.recent[0].len] == "/roms/日本語/quote\"and\\slash.wsc");
+    frontend_check("TOML last rom roundtrip", settings.has_last_rom && settings_last_rom() == "/roms/日本語/last.wsc");
     frontend_check("TOML binding persistence", settings.keys[9].bytes[..settings.keys[9].len] == "Left Shift" && settings.pads[0] == 3);
     frontend_check("legacy bilinear parses", settings_parse("bilinear = true\n") && settings.filter == 1);
+    frontend_check("legacy config has no last rom record", !settings.has_last_rom && settings_last_rom().len == 0);
     frontend_check("filter wins over bilinear", settings_parse("filter = 2\nbilinear = true\n") && settings.filter == 2);
     frontend_check("partial config", settings_parse("# comment\nvolume = 20\nunknown = { ignored = true }\n"));
     frontend_check("missing keys default", settings.scale == 3 && settings.volume == 20 && settings.rotate_input);
@@ -71,6 +74,7 @@ fn frontend_test() {
     frontend_rewind_test();
     frontend_fast_forward_test();
     frontend_resume_test();
+    frontend_startup_resume_test();
     delete_file(config_path("settings.toml")); delete_dir(settings_dir);
     print("frontend_test: ", frontend_pass, " passed, ", frontend_fail, " failed");
     if frontend_fail > 0 { exit(1); }
@@ -166,6 +170,56 @@ fn frontend_resume_test() {
     frontend_check("resume disabled during link play", front_save_resume() && !front_resume_exists());
     link_stage = LinkStage.Idle;
     delete_file(front_resume_path()); delete_dir(config_path("states"));
+    front_path = []; rewind_clear(); front_loaded = false;
+}
+
+// Startup resume: launching reopens the ROM the last session ended in
+// and restores its resume data; resume off, a missing file and a
+// corrupt file all fall back to the welcome screen, and ending in the
+// BIOS clears the record. Settings written before last_rom existed
+// fall back to the most recent ROM.
+fn frontend_startup_resume_test() {
+    var image: u8[65536] = [0; 65536];
+    image[65520] = 0xEA; image[65524] = 0x40;
+    let path = config_path("startup-test.ws");
+    frontend_check("create startup fixture", write_file(path, image[..]));
+    settings.bios = 0; settings.resume = true;
+    front_loaded = false; front_path = [];
+    front_load(path);
+    let rom_path = str(front_path);
+    frontend_check("loading records last rom", settings_last_rom() == rom_path);
+    for n in 20 { core::run_frame(if n % 3 == 0 { core::KEY_A } else { 0 }); }
+    let expected = core::save_state_bytes();
+    frontend_check("startup resume saves on exit", front_save_resume());
+    front_loaded = false; front_path = [];
+    frontend_check("launch reopens last rom", front_open_last_rom() && front_path == rom_path);
+    frontend_check("launch restores resume state", core::save_state_bytes() == expected);
+    settings.resume = false;
+    front_loaded = false; front_path = [];
+    frontend_check("resume off skips startup open", !front_open_last_rom() && !front_loaded);
+    settings.resume = true;
+    settings_set_last_rom(config_path("missing-test.ws"));
+    frontend_check("missing last rom falls back", !front_open_last_rom() && !front_loaded);
+    frontend_check("missing last rom keeps record", settings_last_rom().len > 0);
+    let corrupt = config_path("corrupt-test.ws");
+    frontend_check("create corrupt fixture", write_file(corrupt, "bad"));
+    settings_set_last_rom(corrupt);
+    frontend_check("corrupt last rom falls back", !front_open_last_rom() && !front_loaded);
+    frontend_check("corrupt last rom clears record", settings_last_rom().len == 0);
+    delete_file(corrupt);
+    settings.has_last_rom = false; settings.last_rom = default<AppText>();
+    settings_recent(rom_path);
+    frontend_check("legacy settings reopen recent rom", front_open_last_rom() && front_path == rom_path);
+    frontend_check("legacy startup restores resume state", core::save_state_bytes() == expected);
+    var bios: u8[4096] = [0; 4096]; bios[4080] = 0xF4;
+    settings.bios = 1;
+    frontend_check("create startup BIOS fixture", app_mkdirs(config_path("bios")) && write_file(front_bios_path(), bios[..]));
+    front_start_bios();
+    frontend_check("ending in BIOS clears last rom", front_path.len == 0 && settings_last_rom().len == 0);
+    delete_file(front_bios_path()); delete_file(bios_eeprom_path(1)); delete_dir(config_path("bios"));
+    front_path = str(rom_path);
+    delete_file(front_resume_path()); delete_dir(config_path("states"));
+    delete_file(path);
     front_path = []; rewind_clear(); front_loaded = false;
 }
 
