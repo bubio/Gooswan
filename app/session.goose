@@ -47,6 +47,7 @@ fn front_boot(image: const u8[:], bios: const u8[:]) -> bool {
     if front_bios_eeprom_loaded { core::save_load(core::SAVE_INTERNAL_EEPROM, internal); }
     core::set_audio(true);
     front_fault = false; front_loaded = true; front_bios_start = 0;
+    front_ff_toggle = false; front_ff_active = false;
     rewind_clear();
     return true;
 }

@@ -25,6 +25,8 @@ var front_fps:           i64     = 0;
 var front_running:       bool    = true;
 var front_menu_open:     bool    = false;
 var front_check:         bool    = false;
+var front_ff_toggle:     bool    = false;
+var front_ff_active:     bool    = false;
 
 fn front_notify(s: const u8[:]) { front_message = str(s); front_message_until = gfx::time() + 5.0; }
 fn front_resync() {
@@ -59,21 +61,41 @@ fn front_audio_pump() {
     hostaudio_push(pcm[..], if link_active() { front_audio_ahead() } else { 0 });
 }
 
+// Fast-forward at twice play speed while Tab is held, or until toggled
+// off from the Emu menu. Unavailable during link play, like rewind.
+fn front_fast_forward() -> bool {
+    if link_active() || !front_loaded || front_paused || front_fault { return false; }
+    if front_ff_toggle { return true; }
+    if front_dialog || front_settings || front_about || front_recent || front_states || front_menu_open { return false; }
+    return gfx::key_down("Tab");
+}
+fn front_frame_period(ff: bool) -> f64 { return if ff { FRONT_FRAME_PERIOD / 2.0 } else { FRONT_FRAME_PERIOD }; }
+fn front_toggle_fast_forward() {
+    if link_active() { front_notify("Fast-forward is unavailable during link play"); return; }
+    front_ff_toggle = !front_ff_toggle;
+}
+
 fn front_run_frames(max_frames: i64) -> i64 {
     if rewind_held() { return 0; }
     if front_paused || front_fault || front_dialog || !front_loaded {
         front_resync();
         return 0;
     }
+    let ff = front_fast_forward();
+    if ff != front_ff_active {
+        front_ff_active = ff;
+        front_resync();
+    }
+    let period = front_frame_period(ff);
     var ran: i64 = 0;
     while ran < FRONT_MAX_RUN {
-        if front_audio_ok && !link_active() {
+        if front_audio_ok && !link_active() && !ff {
             if hostaudio_queued() >= front_audio_ahead() { break; }
         } else {
             let now = gfx::time();
             if now < front_next_t { break; }
-            front_next_t += FRONT_FRAME_PERIOD;
-            if now - front_next_t > 0.25 { front_next_t = now + FRONT_FRAME_PERIOD; }
+            front_next_t += period;
+            if now - front_next_t > 0.25 { front_next_t = now + period; }
         }
         var keys = front_keys();
         if front_bios_start > 0 {
@@ -87,7 +109,7 @@ fn front_run_frames(max_frames: i64) -> i64 {
             if front_check { front_running = false; }
             break;
         }
-        front_audio_pump();
+        if ff { core::audio_clear(); } else { front_audio_pump(); }
         rewind_capture();
         link_flush();
         ran += 1;

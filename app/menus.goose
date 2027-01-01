@@ -24,7 +24,7 @@ var front_pre_mute:        i64  = 100;
 // Measure the same rows that are drawn, in logical pixels using the active font.
 enum FrontAction {
     None, PickRom, LoadRom, ClearHistory, SaveState, LoadState, SaveScreenshot, OpenSettings,
-    OpenAbout, OpenLink, Quit, TogglePause, Reset, StartBios, ToggleFullscreen,
+    OpenAbout, OpenLink, Quit, TogglePause, Reset, ToggleFastForward, StartBios, ToggleFullscreen,
     OpenBiosDirectory, CloseSettings, OpenRecent,
     SaveStateSlot { value: i64 }, LoadStateSlot { value: i64 },
     Scale { value: i64 }, Rotate { value: i64 }, Filter { value: i64 },
@@ -213,9 +213,10 @@ fn front_draw_ui() {
                 FrontMenuItem { "", "", FrontAction.None, false },
                 FrontMenuItem { "Quit", "Ctrl+Q", FrontAction.Quit, true },
             ];
-            let emu_items: FrontMenuItem[5] = [
+            let emu_items: FrontMenuItem[6] = [
                 FrontMenuItem { if front_paused { "Resume" } else { "Pause" }, "Ctrl+P", FrontAction.TogglePause, front_loaded && !link_in_room() },
                 FrontMenuItem { "Reset", "Ctrl+R", FrontAction.Reset, front_loaded },
+                FrontMenuItem { "Fast Forward 2x", "Tab", FrontAction.ToggleFastForward, front_loaded && !link_active(), front_ff_toggle },
                 FrontMenuItem { "", "", FrontAction.None, false },
                 FrontMenuItem { "BIOS Settings...", "", FrontAction.StartBios, true },
                 FrontMenuItem { "Link Play...", "", FrontAction.OpenLink, true },
@@ -583,6 +584,7 @@ fn front_do_action() {
         Quit => { front_running = false; },
         TogglePause => front_toggle_pause(),
         Reset => front_reset(),
+        ToggleFastForward => front_toggle_fast_forward(),
         StartBios => front_start_bios(),
         ToggleFullscreen => front_toggle_fullscreen(),
         OpenBiosDirectory => {
