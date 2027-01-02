@@ -606,7 +606,7 @@ fn front_do_action() {
         None => {},
         PickRom => front_pick_rom(),
         LoadRom => { let path = str(front_open_path); front_load(path); },
-        ClearHistory => { settings.recent_count = 0; settings_save(); },
+        ClearHistory => { settings.recent_count = 0; settings_clear_last_rom(); settings_save(); },
         SaveState => front_open_states(true),
         LoadState => front_open_states(false),
         SaveScreenshot => front_save_screenshot(),
