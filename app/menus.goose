@@ -24,7 +24,7 @@ var front_pre_mute:        i64  = 100;
 // Measure the same rows that are drawn, in logical pixels using the active font.
 enum FrontAction {
     None, PickRom, LoadRom, ClearHistory, SaveState, LoadState, SaveScreenshot, OpenSettings,
-    OpenAbout, OpenLink, Quit, TogglePause, Reset, ToggleFastForward, StartBios, ToggleFullscreen,
+    OpenAbout, OpenLink, Quit, TogglePause, Reset, StartFresh, ToggleFastForward, StartBios, ToggleFullscreen,
     OpenBiosDirectory, CloseSettings, OpenRecent,
     SaveStateSlot { value: i64 }, LoadStateSlot { value: i64 },
     Scale { value: i64 }, Rotate { value: i64 }, Filter { value: i64 },
@@ -217,9 +217,10 @@ fn front_draw_ui() {
                 FrontMenuItem { "", "", FrontAction.None, false },
                 FrontMenuItem { "Quit", "Ctrl+Q", FrontAction.Quit, true },
             ];
-            let emu_items: FrontMenuItem[6] = [
+            let emu_items: FrontMenuItem[7] = [
                 FrontMenuItem { if front_paused { "Resume" } else { "Pause" }, "Ctrl+P", FrontAction.TogglePause, front_loaded && !link_in_room() },
                 FrontMenuItem { "Reset", "Ctrl+R", FrontAction.Reset, front_loaded },
+                FrontMenuItem { "Start Fresh", "", FrontAction.StartFresh, front_path.len > 0 && !link_active() },
                 FrontMenuItem { "Fast Forward 2x", "Tab", FrontAction.ToggleFastForward, front_loaded && !link_active(), front_ff_toggle },
                 FrontMenuItem { "", "", FrontAction.None, false },
                 FrontMenuItem { "BIOS Settings...", "", FrontAction.StartBios, true },
@@ -406,6 +407,13 @@ fn front_rom_settings() {
         let modes: const u8[:][4] = [if front_set_narrow() { "Direct boot" } else { "Direct boot without BIOS" }, "WonderSwan", "WonderSwan Color", "SwanCrystal"];
         for i in 4 { if ui::option_label(c, modes[i], settings.bios == i) && settings.bios != i { settings.bios = i; settings_save(); } }
         front_note(boot_note);
+        ui::group_end(c);
+    }
+    let resume_note: const u8[:] = "On exit or switching ROMs, Gooswan saves where you are for each game. Launching Gooswan reopens the last game where you left off, and opening any game again resumes it too. Reset starts from the beginning.";
+    if front_box("ResumeBox", "Resume", 62.0 + front_note_height(resume_note, front_set_w - 70.0)) {
+        ui::layout_row_dynamic(c, 22.0, 1);
+        if ui::checkbox_label(c, "Resume where you left off", settings.resume) { settings_save(); }
+        front_note(resume_note);
         ui::group_end(c);
     }
     if front_box("BiosFiles", "BIOS ROMs", 80.0 + front_note_height(bios_note, front_set_w - 70.0)) {
@@ -596,7 +604,7 @@ fn front_do_action() {
         None => {},
         PickRom => front_pick_rom(),
         LoadRom => { let path = str(front_open_path); front_load(path); },
-        ClearHistory => { front_thumbnails_clear(); settings.recent_count = 0; settings_save(); },
+        ClearHistory => { front_thumbnails_clear(); settings.recent_count = 0; settings_clear_last_rom(); settings_save(); },
         SaveState => front_open_states(true),
         LoadState => front_open_states(false),
         SaveScreenshot => front_save_screenshot(),
@@ -608,6 +616,7 @@ fn front_do_action() {
         Quit => { front_running = false; },
         TogglePause => front_toggle_pause(),
         Reset => front_reset(),
+        StartFresh => front_start_fresh(),
         ToggleFastForward => front_toggle_fast_forward(),
         StartBios => front_start_bios(),
         ToggleFullscreen => front_toggle_fullscreen(),
