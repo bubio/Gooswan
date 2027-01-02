@@ -534,7 +534,9 @@ fn front_draw_recent(ww: f32, hh: f32) {
             ui::group_end(c);
         }
         ui::layout_row_dynamic(c, 26.0, 2);
-        if ui::button_label(c, "Clear History") { front_action = FrontAction.ClearHistory; }
+        // Delete thumbnails here, while the recent list still names
+        // them; the ClearHistory action then empties the list itself.
+        if ui::button_label(c, "Clear History") { front_thumbnails_clear(); front_action = FrontAction.ClearHistory; }
         if ui::button_label(c, "Close") { front_close_recent(); }
     }
     ui::end(c); if ui::window_is_hidden(c, "Recent ROMs") { front_close_recent(); }
@@ -604,7 +606,7 @@ fn front_do_action() {
         None => {},
         PickRom => front_pick_rom(),
         LoadRom => { let path = str(front_open_path); front_load(path); },
-        ClearHistory => { front_thumbnails_clear(); settings.recent_count = 0; settings_clear_last_rom(); settings_save(); },
+        ClearHistory => { settings.recent_count = 0; settings_save(); },
         SaveState => front_open_states(true),
         LoadState => front_open_states(false),
         SaveScreenshot => front_save_screenshot(),
