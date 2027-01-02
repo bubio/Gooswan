@@ -18,6 +18,9 @@ fn front_basename(path: const u8[:]) -> const u8[:] {
 
 fn front_save_media() -> bool {
     if !front_loaded { return true; }
+    // ROM switch, reset and exit all pass through here: remember the
+    // last frame for the Recent ROMs list before the machine changes.
+    front_capture_thumbnail();
     if front_path.len > 0 && !save_saves(front_path) { front_notify("Could not write cartridge save data"); return false; }
     if front_bios_kind > 0 && !save_bios_eeprom(front_bios_kind) {
         front_notify("Could not write BIOS internal EEPROM"); return false;

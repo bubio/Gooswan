@@ -67,6 +67,7 @@ fn frontend_test() {
     settings_writable = false;
     frontend_check("protected config not overwritten", !settings_save());
     frontend_screenshot_test();
+    frontend_thumbnail_test();
     frontend_bios_eeprom_test();
     frontend_rewind_test();
     frontend_fast_forward_test();
@@ -284,6 +285,7 @@ fn frontend_bios_eeprom_test() {
     delete_file(save_path(rom_path, core::SAVE_INTERNAL_EEPROM)); delete_dir(config_path("saves"));
     for kind in 1..4 { settings.bios = kind; delete_file(front_bios_path()); delete_file(bios_eeprom_path(kind)); }
     delete_dir(config_path("bios"));
+    delete_file(front_thumbnail_path(rom_path)); delete_dir(config_path("thumbnails"));
 }
 
 // Screenshot PNG: synthetic frame -> header, dimensions, stored-block
@@ -368,6 +370,59 @@ fn frontend_screenshot_test() {
     front_loaded = false;
     settings.rotation = 0;
     settings.scale = 3;
+}
+
+// Recent-ROM thumbnails: encode/decode round-trip, capture on the
+// save-media path, and rejection of damaged files.
+fn frontend_thumbnail_test() {
+    // 4x2 frame halved to 2x1 by 2x2 averaging.
+    let rgb: u8[24] = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255,
+        0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255];
+    let encoded = thumbnail_encode(rgb[..], 4, 2);
+    frontend_check("thumbnail header", encoded.len == 8 + 2 * 1 * 3 && encoded[..4] == "GST1");
+    let decoded, dw, dh = thumbnail_decode(encoded[..]);
+    frontend_check("thumbnail round-trip size", dw == 2 && dh == 1 && decoded.len == 6);
+    frontend_check("thumbnail averaging", decoded.len == 6 && decoded[0] == 64 && decoded[1] == 64 && decoded[2] == 0 && decoded[3] == 191 && decoded[4] == 191 && decoded[5] == 255);
+    let bad_rgb, bad_w, bad_h = thumbnail_decode("GST1xxxx");
+    frontend_check("thumbnail rejects damaged file", bad_w == 0 && bad_h == 0 && bad_rgb.len == 0);
+    let junk_rgb, junk_w, junk_h = thumbnail_decode("not a thumbnail at all");
+    frontend_check("thumbnail rejects foreign file", junk_w == 0 && junk_h == 0 && junk_rgb.len == 0);
+    // Capture through front_save_media, as a ROM switch or exit does.
+    var image: u8[65536] = [0; 65536];
+    image[65520] = 0xF4;
+    core::power_on(image[..]);
+    front_loaded = true;
+    front_path = str("/roms/thumbnail-test.ws");
+    settings.rotation = 0;
+    for i in core::SCREEN_W * core::SCREEN_H { core::fb[i] = 0xF00; }
+    frontend_check("thumbnail capture on save media", front_save_media() && file_exists(front_thumbnail_path(front_path)));
+    var stored: u8[>..] = [];
+    frontend_check("thumbnail file readable", read_file(front_thumbnail_path(front_path), stored));
+    let frame_rgb, fw, fh = thumbnail_decode(stored[..]);
+    frontend_check("thumbnail captured at half size", fw == core::SCREEN_W / 2 && fh == core::SCREEN_H / 2);
+    frontend_check("thumbnail captured frame color", frame_rgb.len == fw * fh * 3 && frame_rgb[0] == 255 && frame_rgb[1] == 0 && frame_rgb[2] == 0);
+    // An all-black frame must not replace the stored thumbnail.
+    for i in core::SCREEN_W * core::SCREEN_H { core::fb[i] = 0; }
+    front_capture_thumbnail();
+    var kept: u8[>..] = [];
+    frontend_check("black frame keeps thumbnail", read_file(front_thumbnail_path(front_path), kept) && kept[..] == stored[..]);
+    // Rotated capture swaps the dimensions.
+    settings.rotation = 2;
+    for i in core::SCREEN_W * core::SCREEN_H { core::fb[i] = 0x0F0; }
+    front_capture_thumbnail();
+    var rotated: u8[>..] = [];
+    frontend_check("rotated thumbnail readable", read_file(front_thumbnail_path(front_path), rotated));
+    let rot_rgb, rw, rh = thumbnail_decode(rotated[..]);
+    frontend_check("rotated thumbnail dimensions", rw == core::SCREEN_H / 2 && rh == core::SCREEN_W / 2 && rot_rgb.len == rw * rh * 3 && rot_rgb[1] == 255);
+    settings.rotation = 0;
+    // Clear History removes the files of the listed ROMs.
+    settings_recent(front_path);
+    front_thumbnails_clear();
+    frontend_check("clear history removes thumbnail", !file_exists(front_thumbnail_path(front_path)));
+    settings.recent_count = 0;
+    front_loaded = false;
+    front_path = [];
+    delete_dir(config_path("thumbnails"));
 }
 
 // Native or headless UI integration smoke. Run with an isolated
@@ -544,12 +599,30 @@ fn frontend_dialog_test() {
     front_action = FrontAction.None;
     gfx::inject_mouse(65.0, 36.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     // Closing Recent ROMs with its Close button (not the title-bar X) must
-    // hand input back to the menu bar.
+    // hand input back to the menu bar. A stored thumbnail is loaded as a
+    // texture and drawn beside the entry; a second entry without one
+    // exercises the placeholder.
+    var thumb_tmp: u8[>..] = [];
+    env("TMPDIR", thumb_tmp); if thumb_tmp.len == 0 { env("TEMP", thumb_tmp); } if thumb_tmp.len == 0 { thumb_tmp = str("/tmp"); }
+    settings_dir = str(thumb_tmp, "/gooswan-dialog-thumb-", clock_ns());
+    frontend_check("create dialog thumbnail directory", app_mkdirs(config_path("thumbnails")));
+    var solid: u8[>..] = [];
+    for i in core::SCREEN_W * core::SCREEN_H { solid.push(255); solid.push(0); solid.push(0); }
+    frontend_check("write dialog thumbnail fixture", write_file(front_thumbnail_path("/roms/test.ws"), thumbnail_encode(solid[..], core::SCREEN_W, core::SCREEN_H)));
+    settings_recent("/roms/other.ws");
     settings_recent("/roms/test.ws");
     front_open_recent(); frontend_dialog_frame();
     frontend_check("Recent ROMs opens", front_recent);
-    gfx::inject_mouse(455.0, 390.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
-    gfx::inject_mouse(455.0, 390.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
+    frontend_check("Recent ROMs loads thumbnail texture", front_thumb_textures[0].id != 0 && front_thumb_widths[0] == core::SCREEN_W / 2 && front_thumb_heights[0] == core::SCREEN_H / 2);
+    frontend_check("Recent ROMs entry without thumbnail has none", front_thumb_textures[1].id == 0);
+    let pixels = gfx::read_pixels(gfx::screen());
+    var red_pixels: i64 = 0;
+    for p in pixels.len / 4 {
+        if pixels[p * 4] > 200 && pixels[p * 4 + 1] < 80 && pixels[p * 4 + 2] < 80 { red_pixels += 1; }
+    }
+    frontend_check("Recent ROMs thumbnail is drawn", red_pixels > 1000);
+    gfx::inject_mouse(455.0, 422.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
+    gfx::inject_mouse(455.0, 422.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("Recent ROMs Close button closes it", !front_recent);
     frontend_dialog_frame();
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
@@ -567,6 +640,8 @@ fn frontend_dialog_test() {
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, true); frontend_dialog_frame();
     gfx::inject_mouse(16.0, 12.0, gfx::MOUSE_LEFT, false); frontend_dialog_frame();
     frontend_check("File menu reopens after About Close", front_menu_open);
+    front_thumbnails_clear();
+    delete_dir(config_path("thumbnails")); delete_dir(settings_dir); settings_dir = [];
     ui::destroy(front_ui); if front_font_atlas.id != 0 { ui::destroy(front_font_atlas); }
     gfx::close();
     print("dialog_test: ", frontend_pass, " passed, ", frontend_fail, " failed");

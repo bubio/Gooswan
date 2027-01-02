@@ -30,7 +30,7 @@ Place the six ZIPs alongside the release's `SHA256SUMS` file. Run `sha256sum --c
 
 ## Open a game
 
-ROMs and BIOS images are not distributed. Open your `.ws` or `.wsc` ROM from **File > Open ROM**, or drag and drop the file onto the window. Direct cartridge boot runs without a BIOS. The source build also accepts a ROM path in the terminal.
+ROMs and BIOS images are not distributed. Open your `.ws` or `.wsc` ROM from **File > Open ROM**, or drag and drop the file onto the window. Direct cartridge boot runs without a BIOS. The source build also accepts a ROM path in the terminal. **File > Open Recent...** lists the last ten ROMs with a thumbnail of the last frame shown for each (captured when you switch ROMs, reset, or quit, in display orientation, so vertical games appear rotated); ROMs opened before thumbnails existed show a placeholder until they are played and left again. **Clear History** in that dialog also deletes the stored thumbnails, which live as small raw files under `thumbnails/` in the configuration directory, keyed by the ROM's full-path hash like save data.
 
 ```bash
 ./app/gooswan                     # open a ROM from File > Open ROM
