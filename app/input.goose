@@ -83,7 +83,20 @@ fn front_shortcuts() {
     if gfx::key_pressed("R") { front_reset(); }
     if gfx::key_pressed("S") && front_path.len > 0 && !link_active() && front_chrome_visible() { front_open_states(true); }
     if gfx::key_pressed("L") && front_path.len > 0 && !link_active() && front_chrome_visible() { front_open_states(false); }
-    for n in 1..5 { if gfx::key_pressed(str(n)) { front_set_scale(n); } }
+    // Direct slot access: Ctrl+Shift+digit saves, Ctrl+Alt+digit loads,
+    // with 0 meaning slot 10. Holding both Shift and Alt is ambiguous,
+    // so digits do nothing then. Plain Ctrl+digit keeps setting scale.
+    let shift_held = gfx::key_down("Left Shift") || gfx::key_down("Right Shift");
+    let alt_held = gfx::key_down("Left Alt") || gfx::key_down("Right Alt");
+    if shift_held != alt_held {
+        for slot in 1..FRONT_STATE_SLOTS + 1 {
+            if gfx::key_pressed(str(slot % 10)) {
+                if shift_held { front_save_state(slot); } else { front_load_state(slot); }
+            }
+        }
+    } else if !shift_held {
+        for n in 1..5 { if gfx::key_pressed(str(n)) { front_set_scale(n); } }
+    }
     if gfx::key_pressed("Up") { front_set_rotation(0); }
     if gfx::key_pressed("Left") { front_set_rotation(2); }
     if gfx::key_pressed("Right") { front_set_rotation(1); }
