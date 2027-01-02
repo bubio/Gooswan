@@ -570,6 +570,21 @@ fn front_smoke_before() {
     if t == 48 { front_about = false; front_set_rotation(2); }
     if t == 54 { front_set_rotation(1); }
     if t == 60 { front_set_rotation(0); front_set_scale(4); }
+    if t == 61 { gfx::inject_key("Left Ctrl", true); gfx::inject_key("Left Shift", true); gfx::inject_key("3", true); }
+    if t == 62 {
+        frontend_check("direct slot save shortcut", front_state_exists(3) && front_message == "State saved to slot 3");
+        frontend_check("direct slot save keeps scale", settings.scale == 4);
+        gfx::inject_key("3", false); gfx::inject_key("Left Shift", false); gfx::inject_key("2", true);
+    }
+    if t == 63 {
+        frontend_check("scale shortcut still works", settings.scale == 2);
+        gfx::inject_key("2", false); front_set_scale(4);
+        gfx::inject_key("Left Alt", true); gfx::inject_key("3", true);
+    }
+    if t == 64 {
+        frontend_check("direct slot load shortcut", front_message == "State loaded from slot 3");
+        gfx::inject_key("3", false); gfx::inject_key("Left Alt", false); gfx::inject_key("Left Ctrl", false);
+    }
     if t == 66 { gfx::inject_key("Left Ctrl", true); gfx::inject_key("P", true); }
     if t == 67 { frontend_check("pause shortcut", front_paused); gfx::inject_key("P", false); gfx::inject_key("Left Ctrl", false); }
     if t == 70 {
