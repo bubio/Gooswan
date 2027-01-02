@@ -1,7 +1,12 @@
 # Gooswan
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/bubio/Gooswan/main/assets/icons/gooswan.png" alt="Gooswan" width="128" height="128">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="assets/readme/header-narrow-dark.svg">
+    <source media="(max-width: 600px)" srcset="assets/readme/header-narrow-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/header-dark.svg">
+    <img src="assets/readme/header-light.svg" alt="Gooswan — WonderSwan / WonderSwan Color emulator for macOS, Windows and Linux, written in Goose. A pixel swan floats on a monochrome LCD." width="880">
+  </picture>
 </p>
 
 A WonderSwan / WonderSwan Color emulator for macOS, Windows and Linux, written in [Goose](https://github.com/aardappel/goose). Supports keyboard/gamepad controls, vertical games, save states, display scaling, enhanced audio, light/dark themes with accent colors and [Swan Revival Link Play](docs/user-guide.md#swan-revival-link-play).
@@ -22,6 +27,22 @@ A WonderSwan / WonderSwan Color emulator for macOS, Windows and Linux, written i
   <img src="docs/screenshot.png" alt="Gooswan running WonderBreakanoid" width="784"><br>
   <sub>Game: <a href="https://github.com/xdanieldzd/WonderBreakanoid">WonderBreakanoid</a> by xdaniel (MIT)</sub>
 </p>
+
+## Features
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.svg">
+    <img src="assets/readme/features-light.svg" alt="Features: rewind (hold Backspace, about 95 seconds), fast-forward (hold Tab, 2x), 10 save-state slots per ROM, Swan Revival link play, vertical games with auto-rotate, enhanced audio and Smooth video filter" width="880">
+  </picture>
+</p>
+
+- **Rewind** — hold Backspace to step back through about 95 seconds of snapshots; release to resume.
+- **Fast-forward** — hold Tab (or Emu > Fast Forward 2x) to play at twice speed.
+- **Save states** — ten slots per ROM, each showing its save date and time.
+- **Link play** — online cable play through [Swan Revival](docs/user-guide.md#swan-revival-link-play).
+- **Vertical games** — detected from the cartridge footer; the screen and pads rotate automatically.
+- **Sound and picture** — enhanced 48 kHz audio, nearest/bilinear/Smooth sampling, 1–4x scaling, fullscreen, light/dark themes with accent colors, and F12 screenshots.
 
 ## Download
 
