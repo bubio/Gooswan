@@ -167,6 +167,10 @@ fn front_open_about() {
 fn front_open_recent() {
     if front_settings { front_close_settings(); }
     front_capture = -1; front_close_about(); front_close_states(true); link_close_dialog();
+    // Refresh the running ROM's thumbnail first, so its row shows the
+    // current frame rather than the one from when it was last left.
+    front_capture_thumbnail();
+    front_thumbnails_load();
     front_recent = true; front_recent_reopen = true;
 }
 fn front_open_states(saving: bool) {
@@ -498,19 +502,41 @@ fn front_input_settings() {
     }
 }
 fn front_draw_recent(ww: f32, hh: f32) {
-    let c = front_ui; let w = min(476.0, ww - 16.0); let h = min(354.0, hh - 64.0);
+    let c = front_ui; let w = min(476.0, ww - 16.0); let h = min(480.0, hh - 64.0);
     front_prepare_dialog("Recent ROMs", ui::rect((ww - w) / 2.0, (hh - h) / 2.0, w, h), front_recent_reopen); front_recent_reopen = false;
     if ui::begin(c, "Recent ROMs", ui::rect((ww - w) / 2.0, (hh - h) / 2.0, w, h), front_content_window_flags(ui::WINDOW_BORDER | ui::WINDOW_TITLE | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR)) {
         ui::layout_row_dynamic(c, max(h - 82.0, 40.0), 1);
         if ui::group_begin(c, "RecentList", 0) {
-            ui::layout_row_dynamic(c, 26.0, 1);
+            // One taller row per ROM: last-frame thumbnail on the left,
+            // file name beside it. Rows without a thumbnail yet (ROM
+            // opened before thumbnails existed, or never left running)
+            // show a plain placeholder box in the same place.
+            ui::layout_row_dynamic(c, 54.0, 1);
             for i in settings.recent_count {
-                if ui::button_label(c, front_basename(settings.recent[i].bytes[..settings.recent[i].len])) { front_open_path = str(settings.recent[i].bytes[..settings.recent[i].len]); front_action = FrontAction.LoadRom; front_close_recent(); }
+                let bounds = ui::widget_bounds(c);
+                if ui::button_label(c, "") { front_open_path = str(settings.recent[i].bytes[..settings.recent[i].len]); front_action = FrontAction.LoadRom; front_close_recent(); }
+                let thumb_box = ui::rect(bounds.x + 6.0, bounds.y + 3.0, 80.0, 48.0);
+                if front_thumb_textures[i].id != 0 {
+                    let tw = front_thumb_widths[i] as f32;
+                    let th = front_thumb_heights[i] as f32;
+                    let zoom = min(thumb_box.w / tw, thumb_box.h / th);
+                    let draw_w = tw * zoom;
+                    let draw_h = th * zoom;
+                    let at = ui::rect(thumb_box.x + (thumb_box.w - draw_w) / 2.0, thumb_box.y + (thumb_box.h - draw_h) / 2.0, draw_w, draw_h);
+                    ui::draw_image(c, at, ui::texture_image(front_thumb_textures[i]), ui::Color { 255, 255, 255, 255 });
+                } else {
+                    ui::fill_rect(c, thumb_box, 2.0, UI_TRACK);
+                }
+                let name = front_basename(settings.recent[i].bytes[..settings.recent[i].len]);
+                let line_height = ui::info(ui::font(c)).height;
+                ui::draw_text(c, ui::rect(bounds.x + 96.0, bounds.y + (bounds.h - line_height) / 2.0, max(bounds.w - 106.0, 10.0), line_height), name, ui::font(c), UI_CLEAR, UI_TEXT);
             }
             ui::group_end(c);
         }
         ui::layout_row_dynamic(c, 26.0, 2);
-        if ui::button_label(c, "Clear History") { front_action = FrontAction.ClearHistory; }
+        // Delete thumbnails here, while the recent list still names
+        // them; the ClearHistory action then empties the list itself.
+        if ui::button_label(c, "Clear History") { front_thumbnails_clear(); front_action = FrontAction.ClearHistory; }
         if ui::button_label(c, "Close") { front_close_recent(); }
     }
     ui::end(c); if ui::window_is_hidden(c, "Recent ROMs") { front_close_recent(); }

@@ -128,6 +128,119 @@ fn screenshot_frame_rgb() -> u8[>..], i64, i64 {
     return rgb, w, h;
 }
 
+// Recent-ROM thumbnails: the last frame shown for each ROM, halved to
+// 112x72 (or 72x112 rotated) and kept as a tiny raw file under
+// thumbnails/ in the configuration directory, keyed by the same
+// full-path hash as saves and states. Captured when a ROM is switched
+// away from, reset, or the app exits (front_save_media), and when the
+// Recent ROMs dialog opens, so writes stay rare. The format is a
+// "GST1" magic, width and height as little-endian u16, then RGB888
+// pixels; anything else on disk is ignored as a missing thumbnail.
+fn front_thumbnail_path(path: const u8[:]) -> u8[>..] {
+    return config_path(str("thumbnails/", hash(path), ".thumb"));
+}
+
+fn thumbnail_encode(rgb: const u8[:], width: i64, height: i64) -> u8[>..] {
+    let out_w = width / 2;
+    let out_h = height / 2;
+    var out: u8[>..] = [];
+    out.append("GST1");
+    out.push((out_w & 0xFF) as! u8);
+    out.push(((out_w >> 8) & 0xFF) as! u8);
+    out.push((out_h & 0xFF) as! u8);
+    out.push(((out_h >> 8) & 0xFF) as! u8);
+    for y in out_h {
+        for x in out_w {
+            for channel in 3 {
+                var sum: i64 = 0;
+                for dy in 2 {
+                    for dx in 2 {
+                        sum += rgb[((y * 2 + dy) * width + x * 2 + dx) * 3 + channel];
+                    }
+                }
+                out.push(((sum + 2) / 4) as! u8);
+            }
+        }
+    }
+    return out;
+}
+
+fn thumbnail_decode(data: const u8[:]) -> u8[>..], i64, i64 {
+    if data.len < 8 || data[..4] != "GST1" { return [], 0, 0; }
+    let w_lo: i64 = data[4];
+    let w_hi: i64 = data[5];
+    let h_lo: i64 = data[6];
+    let h_hi: i64 = data[7];
+    let width = w_lo | (w_hi << 8);
+    let height = h_lo | (h_hi << 8);
+    if width < 1 || width > core::SCREEN_W || height < 1 || height > core::SCREEN_W { return [], 0, 0; }
+    if data.len != 8 + width * height * 3 { return [], 0, 0; }
+    var rgb: u8[>..] = [];
+    rgb.append(data[8..]);
+    return rgb, width, height;
+}
+
+// Best effort only: a failed thumbnail write must never block saving
+// cartridge data or leaving a ROM, so failures are silent. An all-black
+// frame (just booted, nothing drawn yet) keeps the previous thumbnail.
+fn front_capture_thumbnail() {
+    if !front_loaded || front_path.len == 0 || settings_dir.len == 0 { return; }
+    let rgb, w, h = screenshot_frame_rgb();
+    var any: bool = false;
+    for b in rgb { if b != 0 { any = true; break; } }
+    if !any { return; }
+    if !app_mkdirs(config_path("thumbnails")) { return; }
+    write_file_atomic(front_thumbnail_path(front_path), thumbnail_encode(rgb[..], w, h));
+}
+
+// Textures for the Recent ROMs dialog, loaded when it opens and
+// released on the next open or when history is cleared.
+var front_thumb_textures: gfx::Texture[10] = [default<gfx::Texture>(); 10];
+var front_thumb_widths:   i64[10]          = [0; 10];
+var front_thumb_heights:  i64[10]          = [0; 10];
+
+fn front_thumbnails_release() {
+    for i in 10 {
+        if front_thumb_textures[i].id != 0 { gfx::release(front_thumb_textures[i]); }
+        front_thumb_textures[i] = default<gfx::Texture>();
+        front_thumb_widths[i] = 0;
+        front_thumb_heights[i] = 0;
+    }
+}
+
+fn front_thumbnails_load() {
+    front_thumbnails_release();
+    if settings_dir.len == 0 { return; }
+    for i in settings.recent_count {
+        var data: u8[>..] = [];
+        let path = settings.recent[i].bytes[..settings.recent[i].len];
+        if !read_file(front_thumbnail_path(path), data) { continue; }
+        let rgb, w, h = thumbnail_decode(data[..]);
+        if w == 0 { continue; }
+        var rgba: u8[>..] = [];
+        for p in w * h {
+            rgba.push(rgb[p * 3]);
+            rgba.push(rgb[p * 3 + 1]);
+            rgba.push(rgb[p * 3 + 2]);
+            rgba.push(255);
+        }
+        let texture = gfx::texture2d(w, h);
+        if texture.id == 0 { continue; }
+        gfx::update_texture(texture, rgba[..]);
+        front_thumb_textures[i] = texture;
+        front_thumb_widths[i] = w;
+        front_thumb_heights[i] = h;
+    }
+}
+
+fn front_thumbnails_clear() {
+    front_thumbnails_release();
+    if settings_dir.len == 0 { return; }
+    for i in settings.recent_count {
+        delete_file(front_thumbnail_path(settings.recent[i].bytes[..settings.recent[i].len]));
+    }
+}
+
 fn screenshot_stem() -> u8[>..] {
     // ROM file name without its extension, reduced to characters that
     // are safe in a file name on every supported OS.
